@@ -446,6 +446,8 @@ def _from_semgrep(r: dict[str, Any], inv: Inventory) -> Finding | None:
     rule_id = check_id[check_id.find("auditor.") :] if "auditor." in check_id else check_id
     start = r.get("start") or {}
     end = r.get("end") or {}
+    if rule_id == TOKEN_RULE and _token_to_local_api(path, start.get("offset")):
+        return _local_api_token(comp, inv.rel(path), path, start, end)
     return Finding(
         component=comp.name,
         component_type=comp.component_type,
@@ -461,6 +463,57 @@ def _from_semgrep(r: dict[str, Any], inv: Inventory) -> Finding | None:
             " ".join(str(meta.get("recomendacao_en", "Review the snippet.")).split()),
         ) if meta.get("titulo_en") else None,
         file=inv.rel(path),
+        line=start.get("line"),
+        snippet=read_snippet(path, start.get("line"), end.get("line"), start.get("col"), end.get("col")),
+        source="semgrep",
+    )
+
+
+TOKEN_RULE = "auditor.js.acesso-token-ha"
+LOCAL_TOKEN_RULE = "auditor.js.token-api-local"
+_TOKEN_WINDOW = 400  # bytes antes do token onde o fetch tem de estar
+_LOCAL_FETCH = re.compile(r"fetch\(\s*[\"'`]/api/[^\"'`]*[\"'`$]")
+_OTHER_DESTINATION = re.compile(r"https?:|wss?:|//[a-z0-9]|new\s+WebSocket|sendBeacon|XMLHttpRequest|\.src\s*=", re.IGNORECASE)
+
+
+def _token_to_local_api(path: Path, offset: Any) -> bool:
+    """O token aparece dentro de um ``fetch("/api/...")`` relativo: vai para o próprio Home Assistant.
+
+    Olha só o trecho logo antes do token: o último ``fetch(`` dele precisa ser para ``/api/`` sem domínio, e entre
+    esse fetch e o token não pode haver outro destino (http, WebSocket, imagem). Na dúvida, não é local.
+    """
+    if not isinstance(offset, int):
+        return False
+    try:
+        with path.open("rb") as fh:
+            fh.seek(max(0, offset - _TOKEN_WINDOW))
+            before = fh.read(min(offset, _TOKEN_WINDOW)).decode("utf-8", errors="replace")
+    except OSError:
+        return False
+    at = before.rfind("fetch(")
+    if at < 0 or not _LOCAL_FETCH.match(before, at):
+        return False
+    return not _OTHER_DESTINATION.search(before, at + len("fetch("))
+
+
+def _local_api_token(comp: Any, rel: str, path: Path, start: dict, end: dict) -> Finding:
+    return Finding(
+        component=comp.name,
+        component_type=comp.component_type,
+        category="acesso_sensivel",
+        rule_id=LOCAL_TOKEN_RULE,
+        severity=Severity.LOW,
+        title="Token de acesso usado na API do próprio Home Assistant",
+        explanation=("O código lê o token de acesso do usuário logado e o envia num fetch para /api/ do próprio "
+                     "Home Assistant (endereço relativo, sem outro domínio). É o jeito de cards e painéis usarem "
+                     "partes da API que a conexão \"hass\" não cobre, como enviar uma imagem."),
+        recommendation="Nenhuma ação obrigatória; confira só que o restante do código não manda o token para fora.",
+        en=en_text("Access token used on Home Assistant's own API",
+                   "The code reads the logged-in user's access token and sends it in a fetch to Home Assistant's own "
+                   "/api/ (relative address, no other domain). It is how cards and panels use parts of the API the "
+                   "\"hass\" connection does not cover, such as uploading an image.",
+                   "No action required; just check the rest of the code does not send the token elsewhere."),
+        file=rel,
         line=start.get("line"),
         snippet=read_snippet(path, start.get("line"), end.get("line"), start.get("col"), end.get("col")),
         source="semgrep",

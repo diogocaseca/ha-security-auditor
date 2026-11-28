@@ -130,6 +130,7 @@ também são analisados. Quando o Bandit e o Semgrep apontam a mesma linha, fica
 | `auditor.py.conteudo-github` | arquivos "raw" do GitHub ou gists (normalmente dados; vale saber o que é baixado) | Informativa |
 | `auditor.js.ofuscacao-decodifica-e-executa` | `eval(atob(...))` e afins | Crítica |
 | `auditor.js.acesso-token-ha` | leitura do token de acesso (`hassTokens`) no navegador | Alta |
+| `auditor.js.token-api-local` | token de acesso usado só num `fetch("/api/...")` relativo, para o próprio HA | Baixa |
 | `auditor.js.destino-suspeito` | serviços de exfiltração em scripts | Alta |
 | `auditor.js.eval-dinamico` | `eval`/`new Function` com dados dinâmicos | Média |
 | `auditor.js.codigo-remoto` | script carregado de endereço externo | Média |

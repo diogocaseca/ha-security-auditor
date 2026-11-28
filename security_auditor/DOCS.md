@@ -125,6 +125,7 @@ too. When Bandit and Semgrep flag the same line, only one finding is kept.
 | `auditor.py.conteudo-github` | GitHub "raw" files or gists (usually data; worth knowing what is downloaded) | Info |
 | `auditor.js.ofuscacao-decodifica-e-executa` | `eval(atob(...))` and similar | Critical |
 | `auditor.js.acesso-token-ha` | reading the access token (`hassTokens`) in the browser | High |
+| `auditor.js.token-api-local` | access token used only in a relative `fetch("/api/...")`, to HA itself | Low |
 | `auditor.js.destino-suspeito` | exfiltration services in scripts | High |
 | `auditor.js.eval-dinamico` | `eval`/`new Function` with dynamic data | Medium |
 | `auditor.js.codigo-remoto` | script loaded from an external address | Medium |

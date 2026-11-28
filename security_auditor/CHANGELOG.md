@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.33.9
+
+- **Token de acesso usado só na API do próprio Home Assistant:** quando o token lido no navegador
+  vai direto num `fetch("/api/...")` relativo, sem outro domínio, WebSocket ou imagem no caminho, o
+  achado agora é **"Token de acesso usado na API do próprio Home Assistant"** (Baixa). Antes ele era
+  Alto e montava a cadeia crítica "lê credenciais e acessa a rede". É o caso do
+  market_ticker_ultra, que envia a imagem de fundo do card para `/api/image/upload`. Qualquer outro
+  uso do token continua Alto.
+
 ## 0.33.8
 
 Ajustes a partir da primeira varredura completa sem erros (27/11):
