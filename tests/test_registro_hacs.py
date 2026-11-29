@@ -96,3 +96,18 @@ def test_unknown_marketplace_format_is_logged(tmp_path, caplog):
     with caplog.at_level(logging.WARNING):
         assert load_hacs(tmp_path) == []
     assert "marketplace.critical" in caplog.text and "marketplace.repositories" in caplog.text
+
+
+def test_two_downloaded_records_for_the_same_card_folder(tmp_path):
+    # O bar-card original e um fork, os dois "baixados" no registro e com a mesma pasta www/community/bar-card.
+    (tmp_path / "www/community/bar-card").mkdir(parents=True)
+    (tmp_path / "www/community/bar-card/bar-card.js").write_text("x")
+    _store(tmp_path / ".storage/marketplace.repositories", {
+        "9": {"full_name": "vogon1/bar-card", "category": "plugin", "installed": True, "version_installed": "v5.0.1"},
+        "2": {"full_name": "custom-cards/bar-card", "category": "plugin", "installed": True,
+              "version_installed": "3.2.0"},
+    })
+    (card,) = [c for c in discover(tmp_path).frontend if c.name == "bar-card"]
+    # Ordem estável (não depende da ordem do arquivo do HACS); a integridade decide qual é o instalado.
+    assert card.hacs.full_name == "custom-cards/bar-card"
+    assert [e.full_name for e in card.hacs_alternatives] == ["vogon1/bar-card"]

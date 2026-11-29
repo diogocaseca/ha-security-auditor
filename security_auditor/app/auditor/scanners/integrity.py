@@ -27,7 +27,7 @@ from typing import Any
 import aiohttp
 
 from ..i18n import Bi, english
-from ..inventory import Component, Inventory, walk_files
+from ..inventory import Component, HacsEntry, Inventory, walk_files
 from ..models import ComponentType, Finding, Severity, en_text
 from ..net import DownloadTooLargeError, EgressDeniedError, HttpError
 from ..safe_archive import UnsafeArchiveError, extract
@@ -135,6 +135,34 @@ class IntegrityScanner:
         return findings
 
     async def _check_card(self, ctx: ScanContext, comp: Component) -> tuple[list[Finding], Bi]:
+        """Card do HACS. Com mais de um registro do HACS para a mesma pasta (um repositório e um fork com o mesmo
+        nome), compara com cada um e fica com o que o arquivo instalado bate; ``comp.hacs`` passa a ser esse, e a
+        lista negra (que roda depois) olha o repositório certo."""
+        if not comp.hacs_alternatives or comp.hacs is None:
+            return await self._check_card_entry(ctx, comp)
+        options = [comp.hacs, *comp.hacs_alternatives]
+        best: tuple[int, int, HacsEntry, list[Finding], Bi] | None = None
+        for n, entry in enumerate(options):
+            comp.hacs = entry
+            found, status = await self._check_card_entry(ctx, comp)
+            verified = str(status).startswith("verificada")
+            score = (0 if verified else 1, len(found) if verified else 0)
+            if best is None or score < best[:2]:
+                best = (*score, entry, found, status)
+            if verified and not found:
+                break
+            if n + 1 < len(options):
+                await ctx.pause()
+        assert best is not None
+        _, _, entry, found, status = best
+        comp.hacs = entry
+        others = [e.full_name for e in options if e is not entry]
+        _LOGGER.info("Card %s: %d registros do HACS na mesma pasta; o instalado é %s", comp.name, len(options),
+                     entry.full_name)
+        ctx.register_component(comp.component_type, comp.name, **comp.metadata(), outros_registros_hacs=others)
+        return found, status
+
+    async def _check_card_entry(self, ctx: ScanContext, comp: Component) -> tuple[list[Finding], Bi]:
         """Card do HACS: compara com a versão registrada pelo HACS (anexos da release, dist/ ou raiz)."""
         from .card_integrity import CardNotVerifiable, card_refs, compare_card, fetch_card_sources
 

@@ -366,3 +366,30 @@ def test_token_sent_only_to_local_api(tmp_path, code, local):
     f.write_text("// cabeçalho\n" + code + "\n")
     offset = f.read_bytes().index(b"this._hass.auth.data.access_token")
     assert _token_to_local_api(f, offset) is local
+
+
+async def test_card_with_two_hacs_records_uses_the_one_that_matches(tmp_path, monkeypatch):
+    # bar-card: o original (custom-cards, abandonado) e o fork (vogon1) instalam na mesma pasta.
+    from auditor.i18n import Bi
+    from auditor.inventory import Component, HacsEntry
+    from auditor.scanners.integrity import IntegrityScanner
+
+    from .test_protecoes import _ctx
+    original = HacsEntry("custom-cards/bar-card", "plugin", "3.2.0", None, None)
+    fork = HacsEntry("vogon1/bar-card", "plugin", "v5.0.1", None, None)
+    comp = Component("bar-card", "frontend", tmp_path, "www/community/bar-card", hacs=original,
+                     hacs_alternatives=[fork])
+    seen = []
+
+    async def fake(self, ctx, c):
+        seen.append(c.hacs.full_name)
+        if c.hacs is fork:
+            return [], Bi("verificada contra vogon1/bar-card@v5.0.1", "verified")
+        return ["diferente"], Bi("verificada contra custom-cards/bar-card@3.2.0 (1 diferença(s))", "verified")
+
+    monkeypatch.setattr(IntegrityScanner, "_check_card_entry", fake)
+    ctx = _ctx(tmp_path)
+    found, status = await IntegrityScanner()._check_card(ctx, comp)
+    assert found == [] and comp.hacs is fork and seen == ["custom-cards/bar-card", "vogon1/bar-card"]
+    meta = ctx.components[("frontend", "bar-card")]
+    assert meta["repositorio"] == "vogon1/bar-card" and meta["outros_registros_hacs"] == ["custom-cards/bar-card"]

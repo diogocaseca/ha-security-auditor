@@ -22,13 +22,14 @@ __all__ = ["ScanContext", "Scanner", "default_scanners"]
 def default_scanners() -> list[Scanner]:
     """Scanners ativos, na ordem de execução."""
     return [
-        # Lista negra (comunitária e pessoal): comparação local, rápida
-        BlocklistScanner(),
         # Fase 1: integrações customizadas e www/
         StaticAnalysisScanner(),
         ObfuscationScanner(),
         DependencyScanner(),
         IntegrityScanner(),
+        # Lista negra (comunitária e pessoal): comparação local, rápida. Depois da integridade, que decide qual
+        # registro do HACS é o instalado quando dois repositórios usam a mesma pasta.
+        BlocklistScanner(),
         RepoSignalsScanner(),
         # Domínios citados no código contra a lista de ameaças (baixada do GitHub, comparada aqui)
         CodeThreatScanner(),

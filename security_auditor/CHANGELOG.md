@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.33.10
+
+- **Card com dois registros no HACS para a mesma pasta** (ex.: o `bar-card` original, de
+  custom-cards e abandonado, e o fork mantido de vogon1, os dois instalando em
+  `www/community/bar-card`): o auditor pegava um dos dois conforme a ordem do arquivo do HACS, e essa
+  ordem mudava. Isso gerava "Arquivo do card diferente da release oficial" (Alta) e "abandonado" (lista
+  negra) comparando com o repositório errado. Agora ele compara o card com cada registro e fica com o
+  que o arquivo instalado bate. A lista negra passou a rodar depois da integridade, para olhar o
+  repositório certo.
+
 ## 0.33.9
 
 - **Token de acesso usado só na API do próprio Home Assistant:** quando o token lido no navegador

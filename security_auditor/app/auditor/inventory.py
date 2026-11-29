@@ -45,6 +45,9 @@ class Component:
     symlinks: list[str] = field(default_factory=list)
     manifest: dict[str, Any] = field(default_factory=dict)
     hacs: HacsEntry | None = None
+    # Outros registros do HACS que instalam na mesma pasta (ex.: o bar-card original e um fork, os dois com o
+    # nome "bar-card"). A integridade descobre qual deles é o instalado; até lá vale ``hacs``.
+    hacs_alternatives: list[HacsEntry] = field(default_factory=list)
 
     @property
     def version(self) -> str | None:
@@ -240,7 +243,10 @@ def discover(config_dir: Path) -> Inventory:
         community = www / "community"
         if community.is_dir() and not community.is_symlink():
             folders = {d.name for d in community.iterdir() if d.is_dir() and not d.is_symlink()}
-            exact = {e.full_name.split("/")[-1]: e for e in inv.hacs_entries if e.category != "integration"}
+            same_name: dict[str, list[HacsEntry]] = {}
+            for e in sorted((e for e in inv.hacs_entries if e.category != "integration"), key=lambda e: e.full_name):
+                same_name.setdefault(e.full_name.split("/")[-1], []).append(e)
+            exact = {name: entries[0] for name, entries in same_name.items()}
 
             def card_entry(folder: str) -> HacsEntry | None:
                 """O HACS instala na pasta com o nome exato do repositório. Outra pasta que só difere em
@@ -264,6 +270,7 @@ def discover(config_dir: Path) -> Inventory:
                             files=files,
                             symlinks=links,
                             hacs=card_entry(d.name),
+                            hacs_alternatives=list(same_name.get(d.name, [])[1:]),
                         )
                     )
         # Demais arquivos de www/ (fora de community/) formam o componente "www".
