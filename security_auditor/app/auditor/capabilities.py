@@ -177,7 +177,9 @@ def build_chains(findings: list[Finding]) -> list[Finding]:
                 component=comp, component_type=ctype, category="cadeia", rule_id=f"auditor.cadeia.{chain_id}",
                 severity=sev, title=title, explanation=why, recommendation=_CHAIN_TODO[0],
                 en=en_text(title_en, why_en, _CHAIN_TODO[1], _pieces(caps, used, en=True)),
-                snippet=_pieces(caps, used), source="auditor", extra={"fingerprint_key": chain_id},
+                snippet=_pieces(caps, used), source="auditor",
+                # A lista de evidências muda sozinha (linhas, arquivos novos): a identidade é a cadeia.
+                extra={"fingerprint_key": chain_id, "chave_estavel": True},
             ))
     return out
 
@@ -244,6 +246,6 @@ def _change_finding(comp: Any, added: list[str], previous: str, version: str,
                    "Read the release notes and the pieces below. If the author does not explain the change, go back "
                    "to the previous version and let the author know.", _pieces(caps, added, en=True)),
         snippet=_pieces(caps, added), source="auditor",
-        extra={"fingerprint_key": f"{old}>{version}:{','.join(added)}"},
+        extra={"fingerprint_key": f"{old}>{version}:{','.join(added)}", "chave_estavel": True},
     )
 

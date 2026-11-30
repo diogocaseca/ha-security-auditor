@@ -110,3 +110,22 @@ async def test_failed_code_analysis_does_not_become_the_baseline(paths, storage,
     assert change(await run("1.0", full)) == []
     assert change(await run("1.0", [_semgrep_failed(RuntimeError("morto"))])) == []  # análise falhou
     assert change(await run("1.1", full)) == []  # comparado com a 1.0 boa: nada novo
+
+
+def test_chain_and_cve_identity_ignore_the_evidence_list():
+    # A lista de evidências (cadeias) e a de CVEs (Trivy) mudam sozinhas; o achado tem de continuar o mesmo.
+    from auditor.scanners.addon_image import findings_from_trivy
+
+    from .test_fase2 import _info
+    a = build_chains([_f("minha", SECRETS), _f("minha", URL, 2)])
+    b = build_chains([_f("minha", SECRETS), _f("minha", URL, 7), _f("minha", URL, 9)])
+    assert [c.fingerprint for c in a] == [c.fingerprint for c in b] and a[0].snippet != b[0].snippet
+
+    def cves(n):
+        return {"Results": [{"Vulnerabilities": [
+            {"VulnerabilityID": f"CVE-2026-{i}", "PkgName": "x", "InstalledVersion": "1", "FixedVersion": "2",
+             "Severity": "HIGH"} for i in range(n)]}]}
+    (one,), _ = findings_from_trivy(_info(), "img:1", cves(370))
+    (two,), _ = findings_from_trivy(_info(), "img:1", cves(369))
+    (other,), _ = findings_from_trivy(_info(), "img:2", cves(369))
+    assert one.fingerprint == two.fingerprint != other.fingerprint

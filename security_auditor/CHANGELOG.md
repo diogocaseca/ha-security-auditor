@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.33.11
+
+- **Achados que apareciam como "resolvidos" e "novos" ao mesmo tempo:** cadeias ("lê credenciais e
+  acessa a rede"…), "Atualização trouxe capacidade nova" e as vulnerabilidades do Trivy levavam o
+  trecho mostrado para a identidade do achado. Esse trecho muda sozinho: uma linha de código que muda
+  de lugar, uma evidência a mais, a base de CVEs atualizada (370 → 369). Com isso, o mesmo achado
+  sumia e voltava como novo. Agora a identidade é a cadeia, a mudança de versão ou a imagem
+  (`imagem:versão`). Uma versão nova da imagem continua gerando um achado novo.
+- Na primeira varredura com esta versão, esses achados ainda aparecem uma última vez como novos,
+  porque a identidade mudou. Nas varreduras seguintes, eles ficam estáveis.
+
 ## 0.33.10
 
 - **Card com dois registros no HACS para a mesma pasta** (ex.: o `bar-card` original, de

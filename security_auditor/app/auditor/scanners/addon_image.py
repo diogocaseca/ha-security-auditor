@@ -7,7 +7,6 @@ Telemetria e checagem de versão do Trivy ficam desligadas.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 from typing import Any
@@ -176,7 +175,6 @@ def findings_from_trivy(addon: AddonInfo, ref: str, data: dict[str, Any]) -> tup
         else:
             sev = Severity.LOW
         top.sort()
-        ids = sorted(line.split(" ", 1)[0] for _, line in top)
         lines = [line for _, line in top[:_TOP]]
         if len(top) > _TOP:
             lines.append(f"… e mais {len(top) - _TOP}")
@@ -206,7 +204,9 @@ def findings_from_trivy(addon: AddonInfo, ref: str, data: dict[str, Any]) -> tup
             file=ref,
             snippet="\n".join(lines),
             source="trivy",
-            extra={"fingerprint_key": hashlib.sha256(",".join(ids).encode()).hexdigest()[:16], "contagem": counts},
+            # Identidade = a imagem (o arquivo já traz imagem:versão). A lista de CVEs muda a cada atualização da
+            # base do Trivy; com ela na identidade, o mesmo achado aparecia como resolvido e novo ao mesmo tempo.
+            extra={"fingerprint_key": "vulnerabilidades", "chave_estavel": True, "contagem": counts},
         ))
     return findings, {k.lower(): v for k, v in counts.items()}
 
