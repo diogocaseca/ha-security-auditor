@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.34.0
+
+- **Vigia de DNS** (opção nova `vigia_dns_minutos`, padrão 5; 0 desliga): a cada poucos minutos o
+  auditor pede ao AdGuard Home ou ao Pi-hole **só as consultas novas** e roda a mesma análise da
+  verificação de DNS sobre as últimas 24 h, **sem gravar relatório**. Se aparecer um achado novo que
+  daria aviso pelo `aviso_nivel_minimo` (domínio em lista de ameaças, túnel, mineração, destino
+  suspeito…), ele roda a verificação de DNS na hora, que atualiza o relatório e avisa. O aviso chega
+  em minutos, e não mais só no próximo `intervalo_dns_minutos`.
+- **DNS incremental:** as consultas das últimas 24 h ficam num cache local, em `/data`, com um arquivo
+  por hora e por fonte que só recebe linhas novas, pensado para não desgastar o cartão SD. A
+  verificação de DNS e o vigia baixam do servidor só o que veio depois da última consulta guardada,
+  em vez das 24 h inteiras (até 20 mil consultas por cliente). Se a busca falhar, aquela fonte é
+  baixada inteira de novo na rodada seguinte. Nada sai da instalação.
+- Não existe socket ou fluxo em tempo real nas APIs do AdGuard Home e do Pi-hole v6. Escutar o tráfego
+  de DNS direto exigiria `host_network`/`NET_RAW`, que o auditor não usa por segurança. O vigia é a
+  forma de chegar perto do tempo real sem permissão nova.
+
 ## 0.33.11
 
 - **Achados que apareciam como "resolvidos" e "novos" ao mesmo tempo:** cadeias ("lê credenciais e

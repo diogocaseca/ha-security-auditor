@@ -343,6 +343,14 @@ auditor creates a notification in HA (`security_auditor_rede_dns`) and fires the
 `security_auditor_alerta` event with `componente: dns` and `mudanca: verificacao_dns`. Ignored
 domains do not alert. With `0`, DNS only runs together with the full scan.
 
+**DNS watch.** Every `vigia_dns_minutos` (default 5) the auditor asks AdGuard/Pi-hole **only for the
+queries made since the previous round** and runs the same analysis as the DNS check over the last
+24 h, **without saving a report**. If a new finding that would alert shows up (`aviso_nivel_minimo`),
+such as a domain on a threat list, a tunnel or mining, it runs the DNS check right away, so the alert
+arrives within minutes instead of at the next `intervalo_dns_minutos`. The last 24 h of queries are
+kept in a local cache (`/data`, one file per hour, append only), so neither the watch nor the check
+downloads the whole window again. Nothing leaves the installation. With `0`, the watch is off.
+
 **Ask the AI (optional).** With `ia_provedor` set to `gemini` or `claude` and `ia_chave_api`
 filled in, every row of the domain table gets an **Ask the AI** button. The auditor asks the chosen
 model whether the domain is known to be malicious, suspicious or probably safe, and shows the
@@ -428,6 +436,7 @@ language.
 | `ia_modelo` | | Model to use; empty = `gemini-3.5-flash-lite` (Gemini) or `claude-opus-5-5` (Claude). |
 | `ia_pesquisa_web` | `false` | The AI searches the web for the host before answering (abuse reports, blocklists, who operates it). Better answers for new domains and IPs, but each query costs more. The search is done by the provider, which only receives the host. |
 | `intervalo_dns_minutos` | `120` | How often (0 to 1440 minutes) the auditor runs the [DNS check](#dns-optional-adguard-home-andor-pi-hole-v6) on its own, between full scans. `0` = DNS only runs with the full scan. |
+| `vigia_dns_minutos` | `5` | How often (0 to 60 minutes) the DNS watch fetches only the new queries and, if something would alert, runs the DNS check right away. `0` = off. |
 | `allowlist` | `[]` | Exceptions; see below. |
 
 ## Overload protection

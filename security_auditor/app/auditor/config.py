@@ -104,6 +104,7 @@ class Options:
     dns_client_ips: tuple[str, ...] = field(default_factory=tuple)
     dns_verify_tls: bool = True
     dns_interval_minutes: int = 120  # verificação só de DNS; 0 = só junto com a varredura completa
+    dns_watch_minutes: int = 5  # vigia de DNS (consultas novas, sem relatório); 0 = desligado
     ai_provider: str = "desligado"  # desligado | gemini | claude (botão "Perguntar à IA" no DNS)
     ai_api_key: str | None = None
     ai_model: str | None = None  # vazio = modelo padrão do provedor
@@ -162,6 +163,7 @@ class Options:
             dns_client_ips=tuple(str(x).strip() for x in (raw.get("dns_client_ips") or []) if str(x).strip()),
             dns_verify_tls=bool(raw.get("dns_verify_tls", True)),
             dns_interval_minutes=max(0, min(1440, int(raw.get("intervalo_dns_minutos", 120)))),
+            dns_watch_minutes=max(0, min(60, int(raw.get("vigia_dns_minutos", 5)))),
             ai_provider=_ai_provider(raw.get("ia_provedor")),
             ai_api_key=(str(raw.get("ia_chave_api") or "").strip() or None),
             ai_model=(str(raw.get("ia_modelo") or "").strip() or None),

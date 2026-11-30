@@ -72,6 +72,36 @@ class ScanEngine:
             return None
         return await self.run(dns_base=base)
 
+    async def dns_peek(self) -> list[Finding] | None:
+        """Vigia de DNS: os achados de DNS que a verificação daria agora e ainda não estão no relatório.
+
+        Não grava relatório nem histórico: só busca as consultas novas (cache local) e roda a mesma análise. None
+        = ainda não há relatório (a primeira varredura completa traz o DNS) ou o DNS não está configurado.
+        """
+        scanner = next((s for s in self.scanners if s.name == "dns" and hasattr(s, "peek")), None)
+        if scanner is None or not self.options.dns_servers:
+            return None
+        base = await asyncio.to_thread(self.storage.load_latest)
+        if base is None:
+            return None
+        workdir = Path(tempfile.mkdtemp(prefix="auditor-vigia-dns-"))
+        try:
+            ctx = ScanContext(
+                paths=self.paths, options=self.options, http=self.http, supervisor=self.supervisor,
+                storage=self.storage, masker=self.masker, workdir=workdir, scan_id="vigia-dns", progress={},
+                guard=guard_from_options(self.options),
+                ignore_entries=self.options.allowlist + tuple(self.storage.ignore_entries()),
+                profile=profile_from_options(self.options), only=frozenset({DNS_KEY}),
+            )
+            found = await scanner.peek(ctx)
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+        probe = ScanResult(scan_id="vigia-dns", started_at=utcnow_iso(), version=__version__, findings=found)
+        self._sanitize(probe)
+        apply_allowlist(probe.findings, self.options.allowlist + tuple(self.storage.ignore_entries()))
+        known = {f.fingerprint for f in base.findings if (f.component_type, f.component) == DNS_KEY}
+        return [f for f in probe.findings if not f.suppressed and f.fingerprint not in known]
+
     async def run(self, changes: list[dict[str, str]] | None = None, *,
                   dns_base: ScanResult | None = None) -> ScanResult:
         """Varredura completa ou, com ``changes``, só dos componentes instalados/atualizados/removidos.

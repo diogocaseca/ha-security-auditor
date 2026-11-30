@@ -29,7 +29,7 @@ from typing import Any
 
 from .i18n import Translator, normalize
 from .inventory import SKIP_DIRS, walk_files
-from .models import ComponentType, ScanResult, Severity
+from .models import ComponentType, Finding, ScanResult, Severity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -308,7 +308,7 @@ class InstallWatcher:
                 await self.check()
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 - o vigia nunca para por causa de uma falha
+            except Exception:
                 _LOGGER.exception("Falha na verificação de instalações")
 
     async def check(self) -> ScanResult | None:
@@ -362,33 +362,73 @@ BUSY_RETRY = 60  # segundos: outra varredura rodando, tenta de novo logo depois
 
 
 class DnsWatcher:
-    """Roda a verificação só de DNS a cada ``interval`` segundos e avisa sobre achados novos."""
+    """Roda a verificação só de DNS a cada ``interval`` segundos e avisa sobre achados novos.
+
+    Com ``peek`` (vigia de DNS), a cada ``peek_interval`` segundos busca só as consultas novas e roda a mesma
+    análise sem gravar relatório; se aparecer achado que daria aviso (``min_level``), roda a verificação de DNS
+    na hora, em vez de esperar o próximo intervalo. Assim o aviso chega em minutos sem gravar um relatório
+    inteiro a cada rodada (cartão SD).
+    """
 
     def __init__(self, *, storage: Any, supervisor: Any | None, notifier: Any | None,
                  run_job: Callable[[], Awaitable[ScanResult | None]], is_busy: Callable[[], bool],
-                 min_level: str, interval: float, retry: float = BUSY_RETRY) -> None:
+                 min_level: str, interval: float, retry: float = BUSY_RETRY,
+                 peek: Callable[[], Awaitable[list[Finding] | None]] | None = None,
+                 peek_interval: float = 0) -> None:
         self._storage = storage
         self._supervisor = supervisor
         self._notifier = notifier
         self._run_job = run_job
         self._is_busy = is_busy
         self._min_level = min_level
-        self._interval = interval
-        self._retry = min(retry, interval)
+        self._interval = interval or float("inf")
+        self._peek = peek if peek_interval > 0 else None
+        self._peek_interval = peek_interval
+        self._retry = min(retry, self._interval, peek_interval or retry)
 
     async def run(self) -> None:
-        _LOGGER.info("Verificação de DNS ativa (a cada %s)", _every(self._interval))
-        wait = self._interval
+        parts = []
+        if self._interval != float("inf"):
+            parts.append(f"verificação a cada {_every(self._interval)}")
+        if self._peek:
+            parts.append(f"vigia a cada {_every(self._peek_interval)}")
+        _LOGGER.info("DNS: %s", ", ".join(parts))
+        loop = asyncio.get_running_loop()
+        next_full = loop.time() + self._interval
         while True:
-            await asyncio.sleep(wait)
+            step = self._peek_interval if self._peek else self._interval
+            await asyncio.sleep(max(1.0, min(step, next_full - loop.time())))
             try:
-                done = await self.check()
+                if loop.time() >= next_full:
+                    done = await self.check()
+                else:
+                    done = await self.watch()
+                    if done is None:  # o vigia achou algo: verificação agora
+                        done = await self.check()
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 - o laço nunca para por causa de uma falha
+            except Exception:
                 _LOGGER.exception("Falha na verificação de DNS")
                 done = True
-            wait = self._interval if done else self._retry
+            if done and loop.time() >= next_full - 1:
+                next_full = loop.time() + self._interval
+            elif not done:
+                await asyncio.sleep(self._retry)
+
+    async def watch(self) -> bool | None:
+        """Uma rodada do vigia. True = nada que dê aviso; None = rodar a verificação de DNS já; False = ocupado."""
+        if self._peek is None or self._is_busy():
+            return self._peek is None
+        found = await self._peek()
+        if not found:
+            return True
+        threshold = LEVELS.get(self._min_level)
+        serious = [f for f in found if threshold is not None and f.severity >= threshold]
+        if not serious:
+            return True
+        _LOGGER.info("Vigia de DNS: %d achado(s) novo(s) para avisar (%s); rodando a verificação de DNS",
+                     len(serious), ", ".join(sorted({f.rule_id.rsplit(".", 1)[-1] for f in serious})))
+        return None
 
     async def check(self) -> bool:
         """Uma rodada. False = não rodou (outra varredura em andamento): tentar de novo em breve."""

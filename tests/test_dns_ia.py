@@ -140,7 +140,7 @@ def test_config_yaml():
     addon = Path(__file__).parents[1] / "security_auditor"
     cfg = yaml.safe_load((addon / "config.yaml").read_text())
     keys = list(cfg["options"])
-    start = keys.index("intervalo_dns_minutos") + 1
+    start = keys.index("vigia_dns_minutos") + 1  # logo depois das opções de DNS
     assert keys[start:start + 3] == ["ia_provedor", "ia_chave_api", "ia_modelo"]
     assert cfg["options"]["ia_provedor"] == "desligado"
     assert cfg["schema"]["ia_provedor"] == "list(desligado|gemini|claude)"

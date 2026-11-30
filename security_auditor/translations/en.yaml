@@ -55,6 +55,9 @@ configuration:
   intervalo_dns_minutos:
     name: DNS check interval (minutes)
     description: How often the auditor re-reads the AdGuard/Pi-hole log and updates only the DNS part of the report, without scanning the components again. New DNS findings raise an alert in HA according to the minimum alert level. From 0 to 1440 minutes; default 120. With 0, DNS only runs together with the full scan.
+  vigia_dns_minutos:
+    name: DNS watch (minutes)
+    description: How often the auditor fetches only the new queries from AdGuard/Pi-hole and analyses them, without saving a report. If something that would alert shows up (domain on a threat list, tunnel, mining…), it runs the DNS check right away, which updates the report and alerts. From 0 to 60 minutes; default 5. With 0, the watch is off.
   ia_provedor:
     name: AI for checking domains
     description: Shows the "Ask the AI" button in the DNS tab's domain table and in findings with a URL or IP. When clicked, only the host (domain or IP) is sent to the chosen provider (Gemini or Claude); nothing else about your installation leaves the add-on. Off by default. The answer is a language model's opinion and can be wrong.

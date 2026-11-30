@@ -83,6 +83,13 @@ configuration:
       do relatório, sem varrer os componentes de novo. Achados de DNS novos geram aviso no HA conforme
       o nível mínimo para avisos. De 0 a 1440 minutos; padrão 120. Com 0, o DNS só roda junto com a
       varredura completa.
+  vigia_dns_minutos:
+    name: Vigia de DNS (minutos)
+    description: >-
+      De quanto em quanto tempo o auditor busca só as consultas novas no AdGuard/Pi-hole e as analisa,
+      sem gravar relatório. Se aparecer algo que daria aviso (domínio em lista de ameaças, túnel,
+      mineração…), roda na hora a verificação de DNS, que atualiza o relatório e avisa. De 0 a 60
+      minutos; padrão 5. Com 0, o vigia fica desligado.
   ia_provedor:
     name: IA para consultar domínios
     description: >-

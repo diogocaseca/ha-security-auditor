@@ -353,6 +353,15 @@ HA (`security_auditor_rede_dns`) e dispara o evento `security_auditor_alerta` co
 `componente: dns` e `mudanca: verificacao_dns`. Domínios ignorados não geram aviso. Com `0`, o DNS
 só roda junto com a varredura completa.
 
+**Vigia de DNS.** A cada `vigia_dns_minutos` (padrão 5) o auditor pede ao AdGuard/Pi-hole **só as
+consultas novas** desde a rodada anterior e roda a mesma análise da verificação de DNS sobre as
+últimas 24 h, **sem gravar relatório**. Se aparecer um achado novo que daria aviso
+(`aviso_nivel_minimo`), como domínio em lista de ameaças, túnel ou mineração, ele roda a
+verificação de DNS na hora. Assim o aviso chega em minutos, e não só no próximo
+`intervalo_dns_minutos`. As consultas das últimas 24 h ficam num cache local (`/data`, um arquivo por
+hora, só acrescentado), então nem o vigia nem a verificação baixam a janela inteira de novo. Nada sai
+da instalação. Com `0`, o vigia fica desligado.
+
 **Perguntar à IA (opcional).** Com `ia_provedor` em `gemini` ou `claude` e `ia_chave_api`
 preenchida, cada linha da tabela de domínios ganha o botão **Perguntar à IA**. O auditor pergunta
 ao modelo escolhido se o domínio é conhecido como malicioso, suspeito ou provavelmente seguro e
@@ -436,6 +445,7 @@ O Pi-hole v5 não é suportado (API antiga).
 | `ia_modelo` | | Modelo usado; vazio = `gemini-3.5-flash-lite` (Gemini) ou `claude-opus-5-5` (Claude). |
 | `ia_pesquisa_web` | `false` | A IA pesquisa o host na web antes de responder (relatórios de abuso, listas de bloqueio, quem o opera). Respostas melhores para domínios e IPs novos, mas cada consulta custa mais. A busca é feita pelo provedor, que só recebe o host. |
 | `intervalo_dns_minutos` | `120` | De quanto em quanto tempo (0 a 1440 minutos) o auditor roda a [verificação de DNS](#dns-opcional-adguard-home-eou-pi-hole-v6) sozinha, entre as varreduras completas. `0` = o DNS só roda junto com a varredura completa. |
+| `vigia_dns_minutos` | `5` | De quanto em quanto tempo (0 a 60 minutos) o vigia de DNS busca só as consultas novas e, se houver algo que daria aviso, roda a verificação de DNS na hora. `0` = desligado. |
 | `allowlist` | `[]` | Exceções; veja abaixo. |
 
 ## Proteções contra sobrecarga

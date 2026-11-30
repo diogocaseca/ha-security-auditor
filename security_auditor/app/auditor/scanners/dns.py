@@ -37,6 +37,7 @@ from ..net import EgressDeniedError, HttpError, SafeHttpClient
 from .base import ScanContext
 
 _LOGGER = logging.getLogger(__name__)
+_CACHE_LOCK = asyncio.Lock()  # verificação de DNS e vigia nunca mexem no cache ao mesmo tempo
 
 WINDOW = timedelta(hours=24)
 MAX_PER_CLIENT = 20_000
@@ -732,6 +733,45 @@ class DnsScanner:
             return []  # varredura de instalação: o DNS fica para a completa ou para a verificação de DNS
         if not servers or ctx.skipped(ComponentType.NETWORK, "dns", nome="Domínios consultados"):
             return []
+        findings, valid = self._servers(servers)
+        if not valid:
+            return findings
+        clients = await client_ips(ctx)
+        if not clients:
+            return [*findings, _problem("IPs do Home Assistant desconhecidos",
+                                        "Não deu para descobrir os IPs do host; preencha dns_client_ips nas opções.",
+                                        None, "Home Assistant IPs unknown",
+                                        "The host IPs could not be discovered; fill in dns_client_ips in the options.")]
+        queries, per_server, problems = await self._collect(ctx, valid, clients)
+        findings.extend(problems)
+        if not per_server:
+            return findings
+        return findings + await self._analyze(ctx, queries, per_server, clients)
+
+    async def peek(self, ctx: ScanContext) -> list[Finding]:
+        """Vigia de DNS: busca só as consultas novas e roda a mesma análise na janela guardada, sem relatório.
+
+        Devolve os achados de DNS que a verificação completa daria agora; quem chama compara com o relatório e
+        decide se vale rodar a verificação (que grava o relatório e avisa).
+        """
+        servers = ctx.options.dns_servers
+        if not servers:
+            return []
+        _problems, valid = self._servers(servers)
+        clients = await client_ips(ctx) if valid else []
+        if not clients:
+            return []
+        queries, per_server, _ = await self._collect(ctx, valid, clients)
+        if not per_server:
+            return []
+        seen = await asyncio.to_thread(ctx.storage.dns_first_seen)
+        stats = aggregate(queries, set(seen))
+        patterns = await asyncio.to_thread(ctx.storage.dns_ignored_patterns)
+        active = {d: st for d, st in stats.items() if not is_ignored(d, patterns)}
+        intel = await self._intel(ctx, stats, seen)
+        return analyze(active, first_run=not seen, intel=intel)
+
+    def _servers(self, servers) -> tuple[list[Finding], list[tuple[DnsServer, str]]]:
         findings: list[Finding] = []
         valid: list[tuple[DnsServer, str]] = []
         for srv in servers:
@@ -761,36 +801,45 @@ class DnsScanner:
                                "certificate)."),
                     source="dns", extra={"fingerprint_key": srv.kind},
                 ))
-        if not valid:
-            return findings
-        clients = await client_ips(ctx)
-        if not clients:
-            return [*findings, _problem("IPs do Home Assistant desconhecidos",
-                                        "Não deu para descobrir os IPs do host; preencha dns_client_ips nas opções.",
-                                        None, "Home Assistant IPs unknown",
-                                        "The host IPs could not be discovered; fill in dns_client_ips in the options.")]
+        return findings, valid
 
-        since = datetime.now(UTC) - WINDOW
+    async def _collect(self, ctx: ScanContext, valid: list[tuple[DnsServer, str]],
+                       clients: list[str]) -> tuple[list[DnsQuery], dict[str, int], list[Finding]]:
+        """Consultas das últimas 24 h de cada servidor: as guardadas no cache mais as novas, pedidas ao servidor."""
+        from ..dns_cache import QueryCache, source_key
+
+        problems: list[Finding] = []
         queries: list[DnsQuery] = []
         per_server: dict[str, int] = {}
-        for srv, host in valid:
-            try:
-                got = await self._fetch(ctx, srv, host, clients, since)
-            except DnsProviderError as err:
-                findings.append(_problem(f"Consulta ao {srv.label} falhou", str(err), srv,
-                                         f"Query to {srv.label} failed", english(err.args[0] if err.args else err)))
-                continue
-            except (HttpError, EgressDeniedError, aiohttp.ClientError, TimeoutError, ValueError) as err:
-                findings.append(_problem(f"Consulta ao {srv.label} falhou", f"{type(err).__name__}: {err}", srv,
-                                         f"Query to {srv.label} failed", f"{type(err).__name__}: {err}"))
-                continue
-            for q in got:
-                q.server = srv.label
-            queries.extend(got)
-            per_server[srv.label] = len(got)
-        if not per_server:
-            return findings
+        async with _CACHE_LOCK:
+            cache = await asyncio.to_thread(QueryCache, ctx.paths.cache_dir / "dns-consultas")
+            now = datetime.now(UTC)
+            keys: set[str] = set()
+            for srv, host in valid:
+                srv_keys = {ip: source_key(srv.kind, host, ip) for ip in clients}
+                keys |= set(srv_keys.values())
+                try:
+                    got = await self._fetch(ctx, srv, host, clients, cache, srv_keys, now)
+                except DnsProviderError as err:
+                    problems.append(_problem(f"Consulta ao {srv.label} falhou", str(err), srv,
+                                             f"Query to {srv.label} failed",
+                                             english(err.args[0] if err.args else err)))
+                    continue
+                except (HttpError, EgressDeniedError, aiohttp.ClientError, TimeoutError, ValueError) as err:
+                    problems.append(_problem(f"Consulta ao {srv.label} falhou", f"{type(err).__name__}: {err}", srv,
+                                             f"Query to {srv.label} failed", f"{type(err).__name__}: {err}"))
+                    continue
+                for q in got:
+                    q.server = srv.label
+                queries.extend(got)
+                per_server[srv.label] = len(got)
+            await asyncio.to_thread(cache.prune, now, keys)
+            await asyncio.to_thread(cache.save)
+        return queries, per_server, problems
 
+    async def _analyze(self, ctx: ScanContext, queries: list[DnsQuery], per_server: dict[str, int],
+                       clients: list[str]) -> list[Finding]:
+        findings: list[Finding] = []
         seen = await asyncio.to_thread(ctx.storage.dns_first_seen)
         known = set(seen)
         stats = aggregate(queries, known)
@@ -867,8 +916,8 @@ class DnsScanner:
                          len(intel.threats), len(intel.encrypted_dns))
         return intel
 
-    async def _fetch(self, ctx: ScanContext, srv: DnsServer, host: str, clients: list[str],
-                     since: datetime) -> list[DnsQuery]:
+    async def _fetch(self, ctx: ScanContext, srv: DnsServer, host: str, clients: list[str], cache: Any,
+                     keys: dict[str, str], now: datetime) -> list[DnsQuery]:
         # Um cliente HTTP por servidor: a senha de um nunca pode ir para o outro.
         http = SafeHttpClient(
             allowed_hosts=frozenset({host}),
@@ -885,7 +934,17 @@ class DnsScanner:
         try:
             for ip in clients:
                 ctx.set_progress(self.name, f"{srv.label}: consultas de {ip}")
-                out.extend(await provider.queries(ip, since))
+                key = keys[ip]
+                since = cache.since(key, now, WINDOW)
+                try:
+                    got = await provider.queries(ip, since)
+                except BaseException:
+                    cache.forget(key)  # na dúvida, a próxima rodada baixa a janela inteira de novo
+                    raise
+                added = cache.add(key, ((q.ts, q.domain, q.blocked, q.qtype) for q in got))
+                _LOGGER.debug("DNS %s/%s: %d consulta(s) nova(s) desde %s", srv.label, ip, added, since.isoformat())
+                out.extend(DnsQuery(ts, domain, ip, blocked, qtype=qtype)
+                           for ts, domain, blocked, qtype in cache.load(key, now, WINDOW))
         finally:
             await provider.close()
             await http.close()

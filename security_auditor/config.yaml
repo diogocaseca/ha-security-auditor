@@ -1,5 +1,5 @@
 name: HA Security Auditor
-version: "0.33.11"
+version: "0.34.0"
 slug: security_auditor
 description: >-
   Audita integrações customizadas (HACS) e add-ons instalados e gera um
@@ -67,6 +67,7 @@ options:
   dns_client_ips: []
   dns_verify_tls: true
   intervalo_dns_minutos: 120
+  vigia_dns_minutos: 5
   ia_provedor: desligado
   ia_chave_api: ""
   ia_modelo: ""
@@ -103,6 +104,7 @@ schema:
     - str
   dns_verify_tls: bool
   intervalo_dns_minutos: int(0,1440)
+  vigia_dns_minutos: int(0,60)
   ia_provedor: list(desligado|gemini|claude)
   ia_chave_api: password?
   ia_modelo: str?
