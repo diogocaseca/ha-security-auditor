@@ -12,13 +12,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# Correções de segurança dos pacotes do Alpine (OpenSSL, expat, libxml2…) que saíram depois da imagem base:
+# a base do HA é publicada de tempos em tempos, e o auditor fala HTTPS com GitHub e registros o tempo todo.
+RUN apk upgrade --no-cache
+
 # Trivy (scanner de imagens) em versão fixa, com SHA-256 conferido.
 ARG BUILD_ARCH=amd64
-ARG TRIVY_VERSION=0.76.1
+ARG TRIVY_VERSION=0.76.2
 RUN set -eu; \
     case "${BUILD_ARCH}" in \
-      amd64)   T=Linux-64bit; S=c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0 ;; \
-      aarch64) T=Linux-ARM64; S=e174dff2a6dba5e3ae41f8d0537a6324405bd08132497340304c6b20e0f16a1f ;; \
+      amd64)   T=Linux-64bit; S=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf ;; \
+      aarch64) T=Linux-ARM64; S=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3 ;; \
       *) echo "Arquitetura não suportada: ${BUILD_ARCH}" >&2; exit 1 ;; \
     esac; \
     curl -fsSL -o /tmp/trivy.tgz \

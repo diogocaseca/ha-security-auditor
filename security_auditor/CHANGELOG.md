@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.34.1
+
+Segurança da própria imagem do auditor, a partir de uma auditoria com o Trivy dela mesma:
+
+- **Pacotes do Alpine atualizados no build** (`apk upgrade`): a imagem base do HA vinha com versões
+  que já tinham correção, entre elas o **OpenSSL** (`libssl3`/`libcrypto3`, CVE-2026-124709), que
+  cuida de todas as conexões HTTPS do auditor, o **expat** (4 CVEs) e o **libxml2** (7 CVEs). Todas
+  as CVEs Altas do sistema somem.
+- **Trivy 0.76.1 → 0.76.2**, com SHA-256 conferido: corrige `containerd`, `go-jose` e
+  `golang.org/x/net` no próprio binário do Trivy, que conversa com os registros de imagens.
+- Continuam, sem correção possível por aqui:
+  - `mcp` 1.29.0 (CVE-2026-115563 e outras), `opentelemetry-api` e `wcmatch`, que vêm do Semgrep. Ele
+    fixa essas versões, inclusive na 1.187.0, e o auditor não usa essas partes: o servidor MCP e a
+    telemetria ficam desligados;
+  - o `setuptools` 70.3.0 embutido no `pip` (CVE-2025-47273). A falha fica no módulo de baixar
+    pacotes, que essa cópia não traz. O pip precisa ficar porque o pip-audit depende dele;
+  - o `tempio`, da imagem base do HA. Só roda na inicialização, sem rede.
+
 ## 0.34.0
 
 - **Vigia de DNS** (opção nova `vigia_dns_minutos`, padrão 5; 0 desliga): a cada poucos minutos o
