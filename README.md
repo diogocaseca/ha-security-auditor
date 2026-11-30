@@ -26,7 +26,6 @@ selector in the interface), for **human review**.
 | **Traffic** | CPU, memory and network history; alert on upload spikes compared with the add-on's own average |
 | **Blocklist** | Badge and warning for reported components (personal list and the signed [community list](https://github.com/diogocaseca/ha-security-blocklist)), matching GitHub, image and version locally |
 | **Installs and updates** | Every few minutes (configurable), notices a new or updated integration, card or add-on, scans only that component and warns in HA (notification and event) when there are serious findings or a blocklist match |
-| **DNS (optional)** | AdGuard Home and/or Pi-hole v6 (both together, if you have them): exfiltration, mining, random, blocked and new domains; checked on its own every 2 hours (configurable), with a warning in HA when something new shows up |
 
 The result shows in the sidebar (Ingress), can be exported as JSON, highlights what is new since the
 previous scan and is published as sensors (`sensor.security_auditor_alertas_altos`,
@@ -42,7 +41,7 @@ report, without disappearing from it.
 - **No installation data goes to external services.** There are only downloads from GitHub and the
   image registries and queries to vulnerability databases, checked against a host allowlist on
   every request and redirect. The one exception is optional and off by default: the **Ask the AI**
-  button (DNS tab and findings) sends only a host (domain or IP) to Gemini or Claude, and only when
+  button (in findings) sends only a host (domain or IP) to Gemini or Claude, and only when
   you click it.
 - Tokens, passwords and the contents of `secrets.yaml` **never** show up in the log or the report.
 - **Does not overload HA**: low CPU and disk priority, light mode, waits for the system to be idle
@@ -75,8 +74,6 @@ Cosign and published at `ghcr.io/diogocaseca/security-auditor`.
   execution), not the content.
 - Integrity only proves equality with the release; a compromised official release passes.
 - Without per-version tags, the analysed add-on code is `HEAD`.
-- DNS for every add-on goes through HA: **it is not possible to tell which add-on made each
-  query**.
 
 Full list in [DOCS.md → Limitations](security_auditor/DOCS.md#limitations).
 
@@ -96,7 +93,7 @@ security_auditor/
   translations/                 option labels (pt-BR, en)
   app/auditor/                  Python code (comments and logs in Portuguese)
     i18n.py                     interface languages (English and Portuguese)
-    scanners/                   static, deps, integrity, addon_*, traffic, dns, blocklist
+    scanners/                   static, deps, integrity, addon_*, traffic, blocklist
     web/ report/                Ingress interface and report
   app/rules/semgrep/            custom rules (python, javascript, addon), texts in both languages
 tests/                          pytest + fixtures (clean, obfuscated and tampered integrations)

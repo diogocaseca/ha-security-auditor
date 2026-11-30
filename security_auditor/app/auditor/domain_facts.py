@@ -4,7 +4,7 @@ Só roda quando o usuário clica em **Perguntar à IA**, junto com a consulta:
 
 - **DNS** (pelo resolvedor do próprio add-on, o mesmo DNS que a casa usa; nenhum destino novo):
   IPs, cadeia de CNAME, servidores de nome, existência de MX, SPF e DMARC. Se o
-  AdGuard/Pi-hole bloquear o domínio (``0.0.0.0`` ou NXDOMAIN), isso é dito, para a IA não concluir
+  filtro de DNS da casa (AdGuard, Pi-hole) bloquear o domínio (``0.0.0.0`` ou NXDOMAIN), isso é dito, para a IA não concluir
   que o domínio não existe. Feito em Python (dnspython): nada de rodar ``dig`` com texto vindo de fora.
 - **RDAP** (o "whois" moderno dos registros): data de registro, expiração, registrador e status do
   domínio; para um IP, a rede e a organização dona. O servidor certo vem da lista oficial da IANA

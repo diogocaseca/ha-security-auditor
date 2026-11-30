@@ -56,7 +56,7 @@ const visibleRows = (p, sel) => p.$$(sel).filter((r) => !r.hidden && !r.classLis
 const compNames = (p) => visibleRows(p, ".comp-row").map((r) => r.querySelector("[data-filter-component]").textContent.trim());
 
 test("a página carrega sem erros de JavaScript", () => {
-  for (const q of ["", "?ver=dns", "?ver=ignorados", "?componente=tuya_local"]) {
+  for (const q of ["", "?ver=ignorados", "?componente=tuya_local"]) {
     const p = open(q);
     assert.deepEqual(p.errors, [], `erros em ${q || "resumo"}`);
   }
@@ -103,64 +103,25 @@ test("busca na lista de ignorados", () => {
   assert.match(rows[0].textContent, /auditor\.integridade/);
 });
 
-test("DNS: selecionar só os visíveis e ignorar os selecionados", async () => {
-  const p = open("?ver=dns", { "api/dns/ignorados": { status: 201, json: { ids: [9] } } });
-  assert.equal(p.$$(".dns-select").length, 4);  // o domínio já ignorado não tem caixa
-  assert.ok(p.$(".dns-ignore-selected").hidden);
-  p.type(p.$('[data-table-search="dns-domains"]'), "pool");
-  p.$(".dns-select-all").click();
-  assert.deepEqual(p.$$(".dns-select").filter((b) => b.checked).map((b) => b.value), ["pool.supportxmr.com"]);
-  assert.ok(!p.$(".dns-ignore-selected").hidden);
-  assert.match(p.$(".dns-ignore-selected").textContent, /\(1\)/);
-  p.$(".dns-ignore-selected").click();
-  assert.ok(p.$("#dns-ignore-dialog").hasAttribute("open"));
-  p.$("#dns-ignore-form").elements.reason.value = "conhecido";
-  p.submit(p.$("#dns-ignore-form"));
-  await waitFor(() => p.calls.some((c) => c.url === "api/dns/ignorados"));
-  const call = p.calls.find((c) => c.url === "api/dns/ignorados");
-  assert.deepEqual(call.body, { dominios: ["pool.supportxmr.com"], motivo: "conhecido" });
-});
-
-test("DNS: com 'Mostrar domínios ignorados', os botões em massa somem", () => {
-  const p = open("?ver=dns");
-  p.$$(".dns-select")[0].click();
-  p.$$(".dns-select")[0].dispatchEvent(new p.w.Event("change", { bubbles: true }));
-  assert.ok(!p.$(".dns-ignore-selected").hidden);
-  p.$("#dns-show-ignored").click();
-  for (const sel of [".dns-ignore-all", ".dns-ai-all", ".dns-ignore-selected"]) assert.ok(p.$(sel).hidden, sel);
-  p.$("#dns-show-ignored").click();
-  assert.ok(!p.$(".dns-ignore-all").hidden && !p.$(".dns-ai-all").hidden);
-});
-
 test("Perguntar à IA: envia só o host e mostra o veredito", async () => {
-  const p = open("?ver=dns", { "api/dns/ia": { status: 200, json: {
+  const p = open("?componente=tuya_local", { "api/ia": { status: 200, json: {
     veredito: "malicioso", explicacao: "Pool de mineração.", modelo: "claude-opus-5-5", guardada: false, data: "2026-11-18",
     fatos: ["Registrado em 2026-11-19 (há 3 dias)", "Endereços: 203.0.113.7"] } } });
-  p.$('[data-dns-ai="api.fabricante.com"]').click();
-  await waitFor(() => !p.$("#dns-ai-result").hidden);
-  assert.deepEqual(p.calls.find((c) => c.url === "api/dns/ia").body, { dominio: "api.fabricante.com", refazer: false });
-  assert.equal(p.$("#dns-ai-verdict").textContent, "Malicioso");
-  assert.equal(p.$("#dns-ai-explanation").textContent, "Pool de mineração.");
+  p.$('[data-host-ai="coleta.evil.xyz"]').click();
+  await waitFor(() => !p.$("#host-ai-result").hidden);
+  assert.deepEqual(p.calls.find((c) => c.url === "api/ia").body, { dominio: "coleta.evil.xyz", refazer: false });
+  assert.equal(p.$("#host-ai-verdict").textContent, "Malicioso");
+  assert.equal(p.$("#host-ai-explanation").textContent, "Pool de mineração.");
   // Os dados públicos que foram junto aparecem numa lista, como texto (nunca HTML).
-  assert.ok(!p.$("#dns-ai-facts-box").hidden);
-  assert.deepEqual(p.$$("#dns-ai-facts li").map((li) => li.textContent),
+  assert.ok(!p.$("#host-ai-facts-box").hidden);
+  assert.deepEqual(p.$$("#host-ai-facts li").map((li) => li.textContent),
     ["Registrado em 2026-11-19 (há 3 dias)", "Endereços: 203.0.113.7"]);
-});
-
-test("Perguntar à IA sobre todos: só os visíveis sem resposta, um por vez", async () => {
-  const asked = [];
-  const p = open("?ver=dns", { "api/dns/ia": (body) => { asked.push(body.dominio);
-    return { status: 200, json: { veredito: "desconhecido", explicacao: "-", modelo: "m", guardada: false } }; } });
-  p.$(".dns-ai-all").click();
-  await waitFor(() => asked.length === 3);
-  // pool.supportxmr.com já tinha resposta e ja.ignorado.com está ignorado: ficam de fora.
-  assert.deepEqual(asked, ["api.fabricante.com", "k8f2j9x7q1m4z6v3b5n0p2r8t4.example.org", "ads.rastreador.com"]);
 });
 
 test("achados: botão da IA por host e seleção para ignorar", async () => {
   const p = open("?componente=tuya_local", { "api/ignored": { status: 201, json: { id: 3 } } });
-  assert.ok(p.$('[data-dns-ai="coleta.evil.xyz"]'), "botão da IA para o host da URL");
-  assert.ok(!p.$$('[data-dns-ai]').some((b) => /token/.test(b.dataset.dnsAi)));
+  assert.ok(p.$('[data-host-ai="coleta.evil.xyz"]'), "botão da IA para o host da URL");
+  assert.ok(!p.$$('[data-host-ai]').some((b) => /token/.test(b.dataset.hostAi)));
   const button = p.$("#findings-ignore-selected");
   assert.ok(button.hidden);
   p.$("#findings-select-all").click();

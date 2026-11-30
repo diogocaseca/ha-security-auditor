@@ -84,7 +84,7 @@ class SafeHttpClient:
         verify_tls: bool = True,
     ) -> None:
         self._allowed = frozenset(h.lower() for h in allowed_hosts)
-        # allow_http: só para o servidor DNS da rede local (Fase 3), nunca para a internet.
+        # allow_http: só nos testes (servidor local de teste), nunca para a internet.
         self._allow_http = allow_http
         self._verify_tls = verify_tls
         self._github_token = github_token

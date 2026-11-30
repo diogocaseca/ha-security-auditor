@@ -65,7 +65,7 @@ _WS = re.compile(r"\s+")
 def en_text(title: str, explanation: str, recommendation: str, snippet: str | None = None) -> dict[str, str]:
     """Texto do achado em inglês (o português vai nos campos normais do Finding).
 
-    ``snippet`` só quando o trecho é texto explicativo (não código), ex.: linhas do DNS.
+    ``snippet`` só quando o trecho é texto explicativo (não código), ex.: a contagem de vulnerabilidades de uma imagem.
     """
     out = {"title": title, "explanation": explanation, "recommendation": recommendation}
     if snippet is not None:
@@ -106,8 +106,8 @@ class Finding:
         Não usa o número da linha: se o código só mudar de lugar, o achado
         continua sendo o mesmo. Usa o trecho normalizado (sem espaços).
         """
-        # "chave_estavel": a chave já identifica o achado e o trecho muda sozinho (ex.: DNS, com o
-        # horário da última consulta); usar o trecho faria o mesmo achado parecer novo a cada rodada.
+        # "chave_estavel": a chave já identifica o achado e o trecho muda sozinho (ex.: a contagem de
+        # vulnerabilidades de uma imagem); usar o trecho faria o mesmo achado parecer novo a cada rodada.
         snippet_norm = "" if self.extra.get("chave_estavel") else _WS.sub("", self.snippet or "")
         raw = "\x1f".join(
             [

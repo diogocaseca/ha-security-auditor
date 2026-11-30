@@ -1,8 +1,6 @@
-"""Domínios citados no código das integrações e dos cards (para dizer "quem usa este domínio").
+"""Domínios citados no código das integrações e dos cards (comparados com a lista de ameaças).
 
-O DNS não diz qual componente fez cada consulta (todas chegam pelo mesmo cliente). Este índice
-procura nomes de domínio no texto dos arquivos de cada componente; quando um domínio consultado
-aparece no código de um componente, dá para apontar o provável responsável.
+Este índice procura nomes de domínio no texto dos arquivos de cada componente, não só nos achados.
 
 - Só nomes **numa URL** (``https://api.exemplo.com/…``) ou **sozinhos entre aspas**
   (``"api.exemplo.com"``, com porta ou caminho opcionais), e cujo último rótulo é um TLD real (lista
@@ -11,8 +9,7 @@ aparece no código de um componente, dá para apontar o provável responsável.
   contexto é exigido.
 - Cada componente tem a sua entrada no cache, com uma "foto" (nome, tamanho e data dos arquivos);
   só os componentes que mudaram são relidos.
-- Código do Home Assistant em si e dos add-ons (imagens) não é lido: domínios usados só por eles
-  ficam sem responsável conhecido.
+- Código do Home Assistant em si e dos add-ons (imagens) não é lido.
 """
 
 from __future__ import annotations
@@ -101,26 +98,12 @@ def _scan_component(comp: Component, inv: Inventory, tlds: frozenset[str],
 
 
 class CodeHosts:
-    """Índice host -> {componente: arquivo}, e o mesmo pelo domínio base."""
+    """Índice componente -> {host: arquivo}."""
 
     def __init__(self, per_component: dict[str, dict[str, str]],
                  in_url: dict[str, set[str]] | None = None) -> None:
         self.per_component = per_component
         self.in_url = in_url or {}  # componente -> hosts vistos dentro de uma URL
-        self.exact: dict[str, dict[str, str]] = {}
-        for comp, hosts in per_component.items():
-            for host, rel in hosts.items():
-                self.exact.setdefault(host, {})[comp] = rel
-
-    def users(self, domain: str) -> dict[str, str]:
-        """Componentes que citam ``domain`` ou um domínio pai dele (ex.: o código cita ``exemplo.com``)."""
-        from .threat_intel import suffixes
-
-        out: dict[str, str] = {}
-        for name in suffixes(domain):
-            for comp, rel in self.exact.get(name, {}).items():
-                out.setdefault(comp, rel)
-        return out
 
 
 def build(inv: Inventory, cache_dir: Path, rules_dir: Path, max_bytes: int = MAX_ANALYZED_FILE) -> CodeHosts:

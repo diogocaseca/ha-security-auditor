@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.35.0
+
+**A verificação de DNS saiu.** O auditor passa a focar só na análise do código dos componentes.
+
+- Saem a leitura do log do AdGuard Home e do Pi-hole, a aba **DNS**, a verificação de DNS entre as
+  varreduras completas, o vigia de DNS, o cache das consultas, os domínios ignorados e o teste de
+  conexão com os servidores DNS.
+- Saem também as opções `adguard_url`, `adguard_username`, `adguard_password`, `pihole_url`,
+  `pihole_password`, `dns_client_ips`, `dns_verify_tls`, `intervalo_dns_minutos` e
+  `vigia_dns_minutos`. Se ainda estiverem salvas, o Supervisor as descarta e o auditor as ignora.
+- Continuam, porque fazem parte da análise de código:
+  - a **lista de ameaças do HaGeZi** comparada com os domínios citados no código das integrações e
+    dos cards (`auditor.codigo.dominio-em-lista-de-ameacas`). A lista de DNS cifrado, que só servia
+    para as consultas, não é mais baixada;
+  - o botão **Perguntar à IA** nos achados com URL ou IP, com os dados públicos do host (DNS e RDAP).
+    As respostas já guardadas continuam valendo.
+- Limpeza do que ficou da versão anterior: as tabelas de domínios vistos e ignorados saem do banco, o
+  cache das consultas sai de `/data`, e os achados de DNS do último relatório somem na próxima
+  varredura (completa ou de instalação). Relatórios antigos do histórico continuam abrindo.
+- O cliente HTTP do auditor não aceita mais HTTP sem TLS em nenhum caso; só o servidor DNS da rede
+  local precisava disso.
+
 ## 0.34.1
 
 Segurança da própria imagem do auditor, a partir de uma auditoria com o Trivy dela mesma:

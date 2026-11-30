@@ -1,4 +1,4 @@
-"""Consulta opcional a uma IA (Gemini ou Claude) sobre um domínio da aba DNS.
+"""Consulta opcional a uma IA (Gemini ou Claude) sobre um domínio ou IP citado num achado.
 
 Exceção à regra "nada da instalação sai do add-on", escolhida pelo usuário:
  - desligada por padrão (``ia_provedor: desligado``);
@@ -136,8 +136,8 @@ def _instructions(lang: str, web: bool = False) -> str:
         if web else "Base the answer only on what you know; "
     )
     return (
-        "You are a security analyst. The user gives a domain name or an IP address that a Home Assistant "
-        "server queried over DNS or that appears in the code of one of its components. Say whether it is "
+        "You are a security analyst. The user gives a domain name or an IP address that a component "
+        "installed on a Home Assistant server cites in its code. Say whether it is "
         "known to be malicious (malware, phishing, command and control, cryptomining, data exfiltration), "
         "suspicious, or probably legitimate, and what it is usually used for. " + source +
         "if you do not know it, use the verdict \"desconhecido\" and say so instead of guessing "

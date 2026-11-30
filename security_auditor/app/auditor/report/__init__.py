@@ -14,7 +14,6 @@ from ..allowlist import skip_entry_for
 from ..capabilities import LABELS as CAP_LABELS
 from ..i18n import HTML_LANG, Translator, normalize
 from ..models import ComponentType, ScanResult, Severity
-from ..scanners.dns import is_ignored
 
 _TEMPLATES = Path(__file__).resolve().parent.parent / "web" / "templates"
 
@@ -22,7 +21,7 @@ COMPONENT_TYPE_LABELS = {
     ComponentType.INTEGRATION: "Integração",
     ComponentType.FRONTEND: "Frontend (www)",
     ComponentType.ADDON: "Add-on",
-    ComponentType.NETWORK: "Rede/DNS",
+    ComponentType.NETWORK: "Rede/DNS",  # relatórios antigos (a verificação de DNS saiu na 0.35.0)
     ComponentType.SYSTEM: "Sistema",
 }
 
@@ -117,14 +116,12 @@ def render_html(
     config_allowlist: tuple = (),
     history_page: dict[str, Any] | None = None,
     blocklist: dict[str, Any] | None = None,
-    dns_ignored: list[dict[str, Any]] | None = None,
     lang: str = "pt",
     ai: dict[str, Any] | None = None,
-    dns_ai: dict[str, dict[str, str]] | None = None,
+    ai_answers: dict[str, dict[str, str]] | None = None,
     excluded: list[dict[str, str]] | None = None,
     skip_entries: tuple = (),
 ) -> str:
-    dns_patterns = [e["pattern"] for e in dns_ignored or []]
     lang = normalize(lang)
     tr = Translator(lang)
     sev_labels = {sev.key: sev.label for sev in Severity}
@@ -145,10 +142,9 @@ def render_html(
         ftext=lambda f, field: ((getattr(f, "en", None) or {}).get(field) if lang == "en" else None)
         or getattr(f, field),
         severity_labels=lambda keys: ", ".join(tr.t(sev_labels.get(k, k)) for k in keys),
-        dns_ignored=dns_ignored or [],
         ai=ai,  # None = botão "Perguntar à IA" escondido (ia_provedor: desligado)
         finding_hosts=finding_hosts,  # hosts de URLs e IPs nos trechos (botão "Perguntar à IA" nos achados)
-        dns_ai=dns_ai or {},
+        ai_answers=ai_answers or {},
         excluded=excluded or [],  # componentes tirados da tabela com "Excluir…"
         # Capacidades do componente (selos na tabela): rótulo no idioma e ícone.
         cap_labels={k: (v[1] if lang == "en" else v[0], v[2]) for k, v in CAP_LABELS.items()},
@@ -157,8 +153,6 @@ def render_html(
         ai_verdicts={"malicioso": tr.t("Malicioso"), "suspeito": tr.t("Suspeito"),
                      "provavelmente_seguro": tr.t("Provavelmente seguro"), "desconhecido": tr.t("Desconhecido")},
         ai_badge={"malicioso": "sev-critical", "suspeito": "sev-medium"},
-        # A tabela de domínios já reflete a lista atual; os achados mudam na próxima varredura.
-        dns_is_ignored=lambda domain: is_ignored(domain, dns_patterns),
         result=result,
         report=result.to_dict() if result else None,
         status=status,
@@ -183,7 +177,7 @@ def export_json(results: list[ScanResult], exported_at: str, version: str) -> st
     """Exportação com vários relatórios (a última varredura completa e as verificações depois dela), do mais novo
     ao mais antigo.
 
-    Uma verificação de DNS ou parcial repete o que veio da última completa, mas não traz os erros dela; com o
+    Uma verificação parcial repete o que veio da última completa, mas não traz os erros dela; com o
     histórico junto dá para ver o que cada varredura achou, quais etapas falharam e o que mudou entre elas.
     """
     return json.dumps({

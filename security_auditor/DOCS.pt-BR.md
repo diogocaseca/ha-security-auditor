@@ -87,7 +87,7 @@ frontend, add-ons etc. Os **componentes mais novos vêm primeiro**: a tabela é 
   página (clique na data para abrir aquele relatório). Ficam guardadas as últimas
   `report_retention` verificações (padrão 10, até 100);
 - o botão **Exportar JSON**, que baixa num arquivo só a última varredura completa e todas as
-  verificações feitas depois dela até o momento da exportação (parciais, de DNS, canceladas ou com
+  verificações feitas depois dela até o momento da exportação (parciais, canceladas ou com
   erro), da mais nova para a mais antiga. A última varredura completa nunca é apagada pela limpeza do
   histórico;
 - o seletor de tema **Sistema / Claro / Escuro**;
@@ -118,7 +118,7 @@ também são analisados. Quando o Bandit e o Semgrep apontam a mesma linha, fica
 | `auditor.py.destino-suspeito` | webhooks, pastebins, túneis, bots do Discord e do Telegram | Alta |
 | `auditor.py.acesso-secrets-yaml` | leitura direta do `secrets.yaml` | Alta |
 | `auditor.py.compara-secrets-yaml` | nome comparado com `secrets.yaml` (quase sempre para pular o arquivo) | Baixa |
-| `auditor.codigo.dominio-em-lista-de-ameacas` | domínio citado no código (integrações e cards) que está na lista de ameaças do HaGeZi, mesmo sem nunca ter sido consultado. Só conta nome numa URL ou sozinho entre aspas, não chamadas como `console.info(` | Alta (numa URL); Média (só entre aspas) |
+| `auditor.codigo.dominio-em-lista-de-ameacas` | domínio citado no código (integrações e cards) que está na lista de ameaças do HaGeZi (*Threat Intelligence Feeds*, versão média, baixada do GitHub a cada 12 horas e comparada aqui dentro), mesmo que o componente ainda não o tenha usado. Só conta nome numa URL ou sozinho entre aspas, não chamadas como `console.info(` | Alta (numa URL); Média (só entre aspas) |
 | `auditor.py.acesso-storage` | outros usos da `.storage` (normalmente o arquivo de dados da própria integração) | Baixa |
 | `auditor.py.execucao-de-comandos` | `subprocess`, `os.system`, `os.exec*` | Média |
 | `auditor.py.carregamento-dinamico-de-modulo` | módulos carregados de caminhos arbitrários | Média |
@@ -265,113 +265,20 @@ viram achados Alta separados. Add-ons construídos localmente não têm imagem n
 de: média + 4 desvios-padrão do próprio add-on nos últimos 7 dias, 3× a média e 50 KiB/s. Os
 picos aparecem uma vez, na varredura seguinte (Média; Alta se ≥ 20× a média e ≥ 1 MiB/s).
 
-### DNS (opcional, AdGuard Home e/ou Pi-hole v6)
+### Perguntar à IA (opcional)
 
-Com `adguard_url` e/ou `pihole_url` preenchidos, o auditor lê dos seus servidores DNS as
-consultas feitas pelo host do HA nas últimas 24 horas e mostra tudo na aba **DNS**: a situação
-dos servidores, os achados de DNS (botão **Ver achados**) e a tabela de domínios consultados.
-O DNS não aparece na tabela de componentes.
-
-**Com os dois configurados** (por exemplo, um como DNS primário e o outro como secundário),
-as consultas dos dois são somadas e analisadas juntas, e a tabela ganha a coluna **Servidor**
-(AdGuard Home, Pi-hole ou ambos). Se um deles estiver fora do ar ou recusar a senha, o outro
-continua sendo usado e o relatório avisa qual ficou de fora. Se o HA mandar a mesma consulta
-para os dois, ela é contada duas vezes; se um encaminhar para o outro (AdGuard → Pi-hole), o
-segundo só vê o primeiro como cliente e essas consultas não entram de novo.
-
-> **Não é possível saber qual add-on ou integração fez cada consulta.** O DNS de todos os
-> add-ons e integrações passa pelo DNS do Supervisor, que encaminha para o seu servidor; para o
-> AdGuard/Pi-hole, tudo vem do mesmo cliente. O relatório repete esse aviso em cada achado.
-
-Para compensar, o auditor aponta o **provável responsável** quando dá:
-
-- **citado no código de…:** o domínio (ou o domínio pai) aparece no código de uma integração ou
-  card. O índice de nomes de domínio do código fica guardado e só é refeito para os componentes
-  que mudaram (a primeira vez pode levar alguns segundos a mais). Código do próprio HA e dos
-  add-ons não entra;
-- **primeira consulta logo depois de…:** o domínio apareceu pela primeira vez até uma hora depois
-  de instalar ou atualizar um componente (pelas varreduras de instalação).
-
-Isso aparece nos achados e na tabela de domínios.
-
-| Situação | Severidade |
-|---|---|
-| Serviços de exfiltração, túneis e pastebins (`webhook.site`, `ngrok`, `pastebin`...) | Alta |
-| Pools de mineração de criptomoedas | Alta |
-| Domínio na **lista de ameaças do HaGeZi** (malware, phishing, C2, golpes) | Alta (Média se o seu filtro bloqueou todas as consultas) |
-| Consulta a **servidor de DNS cifrado** (DoH/DoT: `dns.google`, `cloudflare-dns.com`...), que contorna o AdGuard/Pi-hole | Média |
-| **Muitos nomes diferentes** (50+ em 24 h) ou **muitas consultas TXT** (20+) sob o mesmo domínio: padrão de túnel por DNS | Média com nomes longos ou TXT; Baixa nos demais |
-| Domínio **novo** (últimos 7 dias), que nenhum componente cita, consultado em **ritmo regular** ("batimento cardíaco") | Baixa |
-| Domínios com aparência aleatória (exceto CDNs conhecidas e Nabu Casa) | Baixa |
-| Domínios bloqueados pelo seu filtro | Baixa |
-| Domínios novos desde a varredura anterior | Informativa |
-
-As listas de ameaças e de DNS cifrado são as do HaGeZi (*Threat Intelligence Feeds*, versão
-média, e *Encrypted DNS Bypass*), **baixadas** do GitHub a cada 12 horas e comparadas aqui dentro:
-nenhum domínio da sua casa é enviado. Sem a lista de DNS cifrado, vale uma lista curta embutida.
-O ritmo regular é um sinal fraco: o cache do DNS deixa regular qualquer consulta periódica, inclusive
-das integrações oficiais do HA (que não estão no índice do código).
-
-Com **Ignorar todos…** (ao lado do título da tabela), todos os domínios da tabela que ainda não
-estão ignorados vão para a lista de uma vez, com um motivo só. Confira a lista antes: domínios
-ignorados deixam de gerar achados, inclusive de mineração e exfiltração. Para ignorar só alguns,
-marque as caixas deles (a caixa do cabeçalho marca todas as linhas visíveis) e use **Ignorar
-selecionados (n)…**.
-
-A tabela de domínios mostra **primeiro os descobertos por último** (data da primeira consulta que
-o auditor viu), com os mais consultados como desempate, até 150 domínios.
-
-**Domínios ignorados.** Domínios que você reconhece (uma CDN, o seu provedor de nuvem) podem ser
-ignorados: clique em **Ignorar…** na linha do domínio, ou em **Ignorar domínio…** no topo da
-tabela, e escreva o motivo. Use `*.exemplo.com` para valer para `exemplo.com` e todos os
-subdomínios (`*` e `?` são curingas; só curingas não é aceito). Domínios ignorados saem dos
-achados de DNS (aleatórios, bloqueados, novos e suspeitos) **a partir da próxima varredura** e
-não aparecem mais na tabela de domínios consultados. Marque **Mostrar domínios ignorados** para
-trocar essa tabela pela lista de domínios ignorados, onde dá para editar o motivo e remover
-itens; desmarque para voltar. A lista fica guardada no add-on. Ela é separada da
-[lista de ignorados](#lista-de-ignorados-e-allowlist), porque um achado de DNS junta vários
-domínios.
-
-Ao iniciar, o add-on **testa a conexão** com cada servidor configurado (login e leitura da
-versão) e mostra o resultado na aba **DNS** e no log:
-
-```
-INFO  DNS AdGuard Home (192.168.1.2:3000): conexão OK, versão v0.107.57 (35 ms)
-WARNING DNS Pi-hole (192.168.1.3): falha na conexão: o Pi-hole recusou a senha (...) (120 ms)
-```
-
-Use **Testar conexão** na aba **DNS** para repetir o teste depois de corrigir algo (a
-configuração nova só vale depois de reiniciar o add-on).
-
-**Verificação de DNS entre as varreduras completas.** A cada `intervalo_dns_minutos` (padrão
-120) o auditor relê o log dos servidores DNS e atualiza **só a parte de DNS** do relatório
-(achados e tabela de domínios), sem varrer os componentes de novo; leva poucos segundos. No
-histórico aparece como "Verificação de DNS"; verificações de DNS seguidas viram uma entrada só (a
-mais recente), para não empurrar as varreduras completas para fora do `report_retention`. Quando
-surge um achado de DNS **novo** a partir do `aviso_nivel_minimo`, o auditor cria uma notificação no
-HA (`security_auditor_rede_dns`) e dispara o evento `security_auditor_alerta` com
-`componente: dns` e `mudanca: verificacao_dns`. Domínios ignorados não geram aviso. Com `0`, o DNS
-só roda junto com a varredura completa.
-
-**Vigia de DNS.** A cada `vigia_dns_minutos` (padrão 5) o auditor pede ao AdGuard/Pi-hole **só as
-consultas novas** desde a rodada anterior e roda a mesma análise da verificação de DNS sobre as
-últimas 24 h, **sem gravar relatório**. Se aparecer um achado novo que daria aviso
-(`aviso_nivel_minimo`), como domínio em lista de ameaças, túnel ou mineração, ele roda a
-verificação de DNS na hora. Assim o aviso chega em minutos, e não só no próximo
-`intervalo_dns_minutos`. As consultas das últimas 24 h ficam num cache local (`/data`, um arquivo por
-hora, só acrescentado), então nem o vigia nem a verificação baixam a janela inteira de novo. Nada sai
-da instalação. Com `0`, o vigia fica desligado.
-
-**Perguntar à IA (opcional).** Com `ia_provedor` em `gemini` ou `claude` e `ia_chave_api`
-preenchida, cada linha da tabela de domínios ganha o botão **Perguntar à IA**. O auditor pergunta
-ao modelo escolhido se o domínio é conhecido como malicioso, suspeito ou provavelmente seguro e
-mostra o veredito com uma explicação curta. É o único recurso que manda algo para fora do add-on,
-por isso segue regras estritas:
+Com `ia_provedor` em `gemini` ou `claude` e `ia_chave_api` preenchida, os achados cujo trecho de
+código tem uma URL ou um IP ganham o botão **Perguntar à IA sobre <host>**, um por host (até 5). O
+auditor pergunta ao modelo escolhido se o host é conhecido como malicioso, suspeito ou provavelmente
+seguro e mostra o veredito com uma explicação curta. É o único recurso que manda algo para fora do
+add-on, por isso segue regras estritas:
 
 - vem **desligado** e só roda quando você clica no botão;
 - envia **só o host** (nome de domínio ou IP; nada de contagens, componentes, caminhos, tokens ou
-  configuração), e só de domínios que o auditor viu nas consultas do HA ou de hosts que aparecem
-  nos achados;
+  configuração), e só de hosts que aparecem nos achados do relatório mais recente. De
+  `https://usuario:senha@api.exemplo.com/v1?token=…` sai só `api.exemplo.com`; caminho, query (onde
+  ficam tokens) e usuário/senha ficam de fora. IPs da rede local (192.168.x, 10.x, 127.x…), nomes
+  locais (`.local`, `localhost`…) e endereços de documentação não são oferecidos;
 - a conexão só aceita o host do provedor escolhido, e a chave nunca aparece nos logs.
 
 **Dados públicos que vão junto.** Antes de perguntar, o auditor junta dados públicos do host e manda
@@ -380,8 +287,9 @@ para a IA como evidência; eles também aparecem no diálogo, abaixo da resposta
 - **DNS**, consultado pelo DNS que a sua casa já usa (nenhum destino novo): IPs, cadeia de CNAME,
   servidores de nome e se o domínio tem MX, SPF e DMARC (o TTL fica de fora: o cache da casa mostra
   só o tempo que falta, o que enganaria a IA). O texto dos registros TXT não é
-  enviado. Se o AdGuard/Pi-hole bloquear o domínio (`0.0.0.0` ou NXDOMAIN), a IA é avisada, para não
-  concluir que ele não existe. A consulta é feita em Python (`dnspython`), sem rodar `dig`;
+  enviado. Se o seu filtro de DNS (AdGuard, Pi-hole) bloquear o domínio (`0.0.0.0` ou NXDOMAIN), a
+  IA é avisada, para não concluir que ele não existe. A consulta é feita em Python (`dnspython`), sem
+  rodar `dig`;
 - **registro (RDAP)**, o "whois" moderno: data de registro (e há quantos dias), expiração,
   registrador e status do domínio; para um IP, a rede, a organização dona e o país. O servidor é o
   indicado pela lista oficial da IANA (`data.iana.org/rdap`, guardada por uma semana), e só sai o
@@ -391,26 +299,14 @@ Um domínio registrado há poucos dias, CNAME para serviços de túnel ou hosped
 gratuita e ausência de MX/SPF num domínio que diz ser de uma empresa são sinais que a IA leva em
 conta.
 
-A resposta fica guardada e aparece como selo "IA: …" na linha do domínio; clicar de novo mostra a
-resposta guardada sem custo, e **Perguntar de novo** consulta o provedor outra vez. **Perguntar à IA
-sobre todos…**, no topo da tabela, pergunta por todos os domínios visíveis (respeita o filtro da
-tabela) que ainda não têm resposta guardada, um por vez: antes diz quantos são e pede confirmação,
-pode ser interrompido clicando nele de novo e para no primeiro erro. A resposta é a
-opinião de um modelo de linguagem, baseada no que ele aprendeu no treinamento (não navega na
-internet): pode errar, não conhece domínios muito novos e não gera achados nem decide nada
-sozinha. O uso é cobrado pelo provedor, na sua conta.
-
-O mesmo botão aparece **nos achados**: quando o trecho de código de um achado tem uma URL ou um IP,
-ele ganha **Perguntar à IA sobre <host>**, um botão por host (até 5). Só o host sai do add-on: de
-`https://usuario:senha@api.exemplo.com/v1?token=…` sai só `api.exemplo.com`; caminho, query (onde
-ficam tokens) e usuário/senha ficam de fora. IPs da rede local (192.168.x, 10.x, 127.x…), nomes
-locais (`.local`, `localhost`…) e endereços de documentação não são oferecidos. Para IP solto a
-resposta costuma ser "desconhecido", porque IPs mudam de dono com frequência. Com
-`ia_pesquisa_web` ligada, a IA antes pesquisa o host na web (a busca do próprio provedor: a da Anthropic
-no Claude, a do Google no Gemini), o que ajuda com domínios e IPs novos; a resposta guardada mostra
-"+ web" ao lado do modelo.
-
-O Pi-hole v5 não é suportado (API antiga).
+A resposta fica guardada e aparece como selo "IA: …" ao lado do botão; clicar de novo mostra a
+resposta guardada sem custo, e **Perguntar de novo** consulta o provedor outra vez. A resposta é a
+opinião de um modelo de linguagem, baseada no que ele aprendeu no treinamento: pode errar, não
+conhece domínios muito novos e não gera achados nem decide nada sozinha. Para IP solto a resposta
+costuma ser "desconhecido", porque IPs mudam de dono com frequência. Com `ia_pesquisa_web` ligada, a
+IA antes pesquisa o host na web (a busca do próprio provedor: a da Anthropic no Claude, a do Google no
+Gemini), o que ajuda com domínios e IPs novos; a resposta guardada mostra "+ web" ao lado do modelo.
+O uso é cobrado pelo provedor, na sua conta.
 
 ## Opções
 
@@ -430,22 +326,14 @@ O Pi-hole v5 não é suportado (API antiga).
 | `image_scan_skip` | `[]` | Slugs de add-ons cujas imagens não devem ser varridas (ex.: `core_mosquitto`). |
 | `stats_interval_minutes` | `5` | Intervalo de coleta de CPU/memória/rede. `0` desativa. |
 | `limite_arquivo_mb` | `6` | Tamanho máximo (1 a 64 MB) de cada arquivo na análise de código. Maiores aparecem como "Arquivo grande não analisado". Mais alto deixa a varredura mais lenta e usa mais memória. |
-| `adguard_url` | vazio | Endereço do AdGuard Home. Ex.: `http://192.168.1.2:3000` ou `http://a0d7b954-adguard:3000` (AdGuard como add-on). |
-| `adguard_username` / `adguard_password` | vazio | Login do AdGuard Home. A senha nunca é registrada em log. |
-| `pihole_url` | vazio | Endereço do Pi-hole v6. Ex.: `http://pi.hole` ou `http://192.168.1.3`. |
-| `pihole_password` | vazio | **Senha de app** do Pi-hole v6. Nunca é registrada em log. |
-| `dns_client_ips` | `[]` | IPs com que o HA aparece no servidor DNS. Vazio = IPs do host (via Supervisor) + `172.30.32.3` (DNS do Supervisor). |
 | `lista_comunitaria` | `true` | Baixa e usa a [lista negra comunitária](#lista-negra) assinada. |
 | `verificar_instalacoes` | `true` | Verificar instalações e atualizações logo em seguida. Veja [Instalações e atualizações](#instalações-e-atualizações). |
 | `intervalo_verificacao_minutos` | `2` | De quanto em quanto tempo (1 a 60 minutos) o auditor olha o que está instalado. É uma conferência leve; só varre quando algo mudou. |
-| `aviso_nivel_minimo` | `alta` | Nível mínimo que gera notificação depois de uma instalação, de uma atualização ou da verificação de DNS: `critica`, `alta`, `media`, `baixa` ou `desligado` (sem notificação). |
-| `dns_verify_tls` | `true` | Desative só se o AdGuard ou o Pi-hole usar HTTPS com certificado próprio (vale para os dois). |
-| `ia_provedor` | `desligado` | IA usada pelo botão **Perguntar à IA** da aba DNS: `desligado`, `gemini` ou `claude`. Veja [DNS](#dns-opcional-adguard-home-eou-pi-hole-v6). |
+| `aviso_nivel_minimo` | `alta` | Nível mínimo que gera notificação depois de uma instalação ou de uma atualização: `critica`, `alta`, `media`, `baixa` ou `desligado` (sem notificação). |
+| `ia_provedor` | `desligado` | IA usada pelo botão **Perguntar à IA** dos achados: `desligado`, `gemini` ou `claude`. Veja [Perguntar à IA](#perguntar-à-ia-opcional). |
 | `ia_chave_api` | | Chave da API do Google AI Studio (Gemini) ou do Claude Console (Claude). O uso é cobrado pelo provedor, na sua conta. |
 | `ia_modelo` | | Modelo usado; vazio = `gemini-3.5-flash-lite` (Gemini) ou `claude-opus-5-5` (Claude). |
 | `ia_pesquisa_web` | `false` | A IA pesquisa o host na web antes de responder (relatórios de abuso, listas de bloqueio, quem o opera). Respostas melhores para domínios e IPs novos, mas cada consulta custa mais. A busca é feita pelo provedor, que só recebe o host. |
-| `intervalo_dns_minutos` | `120` | De quanto em quanto tempo (0 a 1440 minutos) o auditor roda a [verificação de DNS](#dns-opcional-adguard-home-eou-pi-hole-v6) sozinha, entre as varreduras completas. `0` = o DNS só roda junto com a varredura completa. |
-| `vigia_dns_minutos` | `5` | De quanto em quanto tempo (0 a 60 minutos) o vigia de DNS busca só as consultas novas e, se houver algo que daria aviso, roda a verificação de DNS na hora. `0` = desligado. |
 | `allowlist` | `[]` | Exceções; veja abaixo. |
 
 ## Proteções contra sobrecarga
@@ -523,9 +411,7 @@ automation:
 
 Dados do evento: `tipo` (`integracao`, `frontend`, `addon`), `componente`, `mudanca` (`novo` ou
 `atualizado`), `versao`, `achados` (contagem por nível: `critical`, `high`, `medium`, `low`,
-`info`), `lista_negra`, `alerta` (se atingiu o nível da notificação) e `scan_id`. A
-[verificação de DNS](#dns-opcional-adguard-home-eou-pi-hole-v6) dispara o mesmo evento quando
-encontra algo novo, com `tipo: rede`, `componente: dns` e `mudanca: verificacao_dns`.
+`info`), `lista_negra`, `alerta` (se atingiu o nível da notificação) e `scan_id`.
 
 O que saber:
 
@@ -534,7 +420,7 @@ O que saber:
   escrever no `/config` ou interceptar o HACS, contra o princípio de que o auditor nunca pode virar o
   maior risco da instalação.
 - Só rodam as etapas que olham o próprio componente (lista negra, análise estática, dependências,
-  integridade, permissões, código e imagem dos add-ons). DNS e picos de tráfego ficam para a
+  integridade, permissões, código e imagem dos add-ons). Picos de tráfego ficam para a
   varredura completa.
 - Arquivos de `www/` fora de `community/` não são vigiados (mudam muito, ex.: fotos de câmera); a
   varredura completa continua verificando-os.
@@ -619,7 +505,7 @@ aceito componente `*` com regra `*` sem arquivo (isso ignoraria tudo).
 de ignorados com a origem "Configurações"; essas entradas só podem ser removidas na aba
 **Configuração** do add-on. Cada entrada tem:
 
-- `component`: nome da integração, slug do add-on, `dns` ou `*` (qualquer);
+- `component`: nome da integração, slug do add-on ou `*` (qualquer);
 - `rule`: id da regra (o relatório mostra), aceita curingas como `bandit.*` ou `*`;
 - `path` (opcional): curinga do arquivo, como aparece no relatório;
 - `reason`: por que é aceitável (aparece no relatório).
@@ -804,28 +690,25 @@ temporário isolado e a telemetria e a checagem de versão de cada uma estão de
 
 O auditor **nunca envia dados da sua instalação para serviços externos por conta própria**. As
 únicas saídas são downloads e consultas a bases de vulnerabilidades, mais a
-[consulta à IA](#dns-opcional-adguard-home-eou-pi-hole-v6) opcional, que você liga e aciona:
+[consulta à IA](#perguntar-à-ia-opcional) opcional, que você liga e aciona:
 
 | Destino | Para quê | Quem acessa |
 |---|---|---|
 | `api.github.com`, `github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `raw.githubusercontent.com` | Baixar o código das integrações e add-ons para comparação e análise | Auditor (Python) |
 | `raw.githubusercontent.com` (`diogocaseca/ha-security-blocklist`) | Baixar a lista negra comunitária e a assinatura (arquivo inteiro; nada é enviado) | Auditor (Python) |
-| `raw.githubusercontent.com` (`hagezi/dns-blocklists`) | Baixar as listas de ameaças e de DNS cifrado (arquivo inteiro, a cada 12 h; nada é enviado) | Auditor (Python) |
+| `raw.githubusercontent.com` (`hagezi/dns-blocklists`) | Baixar a lista de ameaças (arquivo inteiro, a cada 12 h; nada é enviado) | Auditor (Python) |
 | `api.osv.dev` | Consultar vulnerabilidades dos requirements (envia só nome e versão do pacote) | pip-audit |
 | `api.osv.dev` | Ver se um requisito é pacote malicioso catalogado (envia só o nome do pacote) | Auditor (Python) |
 | Registros das imagens (`ghcr.io`, Docker Hub e o registro que cada add-on usar) | Baixar manifesto e camadas das imagens | Trivy |
 | `mirror.gcr.io`, `ghcr.io` | Baixar a base de vulnerabilidades do Trivy | Trivy |
-| Os hosts de `adguard_url` e `pihole_url` | Ler o log de consultas dos seus servidores DNS (Fase 3, opcional) | Auditor (Python) |
 | `generativelanguage.googleapis.com` (Gemini) ou `api.anthropic.com` (Claude) | Só com `ia_provedor` preenchido e só quando você clica em **Perguntar à IA**: envia **só o host (domínio ou IP)** e os dados públicos dele (DNS e RDAP) | Auditor (Python) |
 | `data.iana.org` e os servidores RDAP da lista da IANA (ex.: `rdap.verisign.com`, `rdap.registro.br`, `rdap.arin.net`) | Só quando você clica em **Perguntar à IA**: data de registro e dono do domínio ou IP (envia só o domínio registrado ou o IP) | Auditor (Python) |
 
 No código Python, toda conexão passa por um cliente único que exige HTTPS e confere o host de
 cada requisição **e de cada redirecionamento** contra a lista acima. O token do GitHub só é
-enviado para hosts do próprio GitHub, nunca para as CDNs para onde a API redireciona. Na Fase 3
-cada servidor DNS tem um cliente separado, que só fala com o host da própria URL (a senha do
-AdGuard nunca vai para o Pi-hole e vice-versa). É o único lugar onde HTTP sem TLS é aceito, por
-ser comum na rede local. A consulta à IA também tem um cliente próprio, que só fala com o host do
-provedor escolhido.
+enviado para hosts do próprio GitHub, nunca para as CDNs para onde a API redireciona. HTTP sem TLS
+nunca é aceito. A consulta à IA tem um cliente próprio, que só fala com o host do provedor
+escolhido.
 
 O AppArmor não consegue filtrar rede por domínio; por isso o filtro fica no código. As conexões
 do Trivy e do pip-audit são limitadas ao que essas ferramentas fazem (registros, bases de
@@ -835,7 +718,7 @@ vulnerabilidades) e às flags com que o auditor as chama.
 
 Tokens, senhas e o conteúdo do `secrets.yaml` **nunca** vão para o log nem para o relatório:
 
-- os valores do `secrets.yaml`, o `SUPERVISOR_TOKEN`, o `github_token` e as senhas do AdGuard e do Pi-hole são
+- os valores do `secrets.yaml`, o `SUPERVISOR_TOKEN`, o `github_token` e a chave da IA são
   carregados **só em memória** e trocados por `****` onde aparecerem (trechos de código, diffs,
   mensagens de erro, tracebacks);
 - formatos conhecidos são mascarados mesmo sem estar no `secrets.yaml`: JWT (inclusive os
@@ -870,9 +753,6 @@ Leia antes de concluir que "está tudo limpo":
   add-on nem usa. Use a contagem para identificar imagens desatualizadas.
 - **Tráfego de add-ons com `host_network` não é medido**: o Docker não separa o tráfego deles
   do host. Picos legítimos (backups, uploads) também disparam alertas.
-- **DNS não identifica o autor da consulta** (veja a seção de DNS). Consultas feitas por IP
-  direto, por DNS sobre HTTPS ou por servidores DNS fixos no código não passam pelo seu
-  AdGuard/Pi-hole e não aparecem.
 - **Arquivos que o root sem capacidades não consegue ler** (por exemplo, `0600` de outro
   usuário em `/config`) ficam fora da análise.
 
@@ -881,7 +761,7 @@ Leia antes de concluir que "está tudo limpo":
 Tudo fica em `/data` do add-on (incluído nos backups do add-on):
 
 - `auditor.db` (SQLite): histórico de varreduras, lista de ignorados, lista negra pessoal da tela, estatísticas dos add-ons (30 dias), picos de
-  tráfego, domínios DNS já vistos, domínios DNS ignorados, as respostas da IA sobre domínios, os componentes excluídos da tabela e a data de descoberta de cada
+  tráfego, as respostas da IA sobre hosts, os componentes excluídos da tabela e a data de descoberta de cada
   componente e achado;
 - `reports/*.json`: os últimos `report_retention` relatórios, os mesmos do botão Exportar JSON;
 - `cache/`: código de referência do GitHub (integridade e add-ons), base do Trivy, cache do
@@ -913,13 +793,6 @@ de madrugada) em `modo_execucao`; veja [Proteções contra sobrecarga](#proteç�
 **Aparece sempre "Etapa adiada".** O sistema está ocupado no horário da varredura. Use
 `horario_fixo` para um horário calmo ou aumente `carga_maxima_por_cpu` / reduza
 `memoria_minima_mb` (com cuidado: o Trivy é a etapa que mais consome memória).
-
-**A seção de DNS não aparece ou está vazia.**
-
-- Veja o achado `auditor.dns.falha`, que diz o motivo (URL, senha, versão do Pi-hole).
-- No Pi-hole v6, use uma **senha de app** (Configurações → Web interface / API).
-- Se a lista vier vazia, descubra no log do AdGuard/Pi-hole com que IP o HA aparece e
-  preencha `dns_client_ips`.
 
 **Muitos falsos positivos de uma regra.** Use a [allowlist](#lista-de-ignorados-e-allowlist). Se a regra
 erra com frequência em integrações populares, abra uma issue com o trecho de código (sem

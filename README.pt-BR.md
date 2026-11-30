@@ -25,7 +25,6 @@ em inglês ou português (seletor EN | PT na interface), para **revisão humana*
 | **Tráfego** | Histórico de CPU, memória e rede; alerta de picos de envio comparados à média do próprio add-on |
 | **Lista negra** | Selo e aviso para componentes reportados (lista pessoal e a [comunitária](https://github.com/diogocaseca/ha-security-blocklist), assinada), comparando GitHub, imagem e versão localmente |
 | **Instalações e atualizações** | A cada poucos minutos (configurável), percebe integração, card ou add-on novo ou atualizado, varre só esse componente e avisa no HA (notificação e evento) quando há achados graves ou correspondência na lista negra |
-| **DNS (opcional)** | AdGuard Home e/ou Pi-hole v6 (os dois juntos, se você tiver): exfiltração, mineração, domínios aleatórios, bloqueados e novos; verificado sozinho a cada 2 horas (configurável), com aviso no HA quando aparece algo novo |
 
 O resultado aparece na barra lateral (Ingress), pode ser exportado em JSON, destaca o que é
 novo desde a varredura anterior e é publicado como sensores
@@ -42,7 +41,7 @@ Falsos positivos revisados podem ser ignorados direto no relatório, sem sumir d
 - **Nenhum dado da instalação sai para serviços externos.** Só há downloads do GitHub e dos
   registros de imagens e consultas a bases de vulnerabilidades, conferidos contra uma
   allowlist de hosts a cada requisição e redirecionamento. A única exceção é opcional e vem
-  desligada: o botão **Perguntar à IA** (aba DNS e achados) envia só um host (domínio ou IP) ao
+  desligada: o botão **Perguntar à IA** (nos achados) envia só um host (domínio ou IP) ao
   Gemini ou ao Claude, e só quando você clica.
 - Tokens, senhas e o conteúdo do `secrets.yaml` **nunca** aparecem no log ou no relatório.
 - **Não sobrecarrega o HA**: prioridade baixa de CPU e disco, modo leve, espera o sistema
@@ -74,7 +73,6 @@ com Cosign e publicadas em `ghcr.io/diogocaseca/security-auditor`.
   (download + execução), não o conteúdo.
 - Integridade só prova igualdade com a release; uma release oficial comprometida passa.
 - Sem tag por versão, o código de add-ons analisado é o do `HEAD`.
-- O DNS de todos os add-ons passa pelo HA: **não dá para saber qual add-on fez cada consulta**.
 
 Lista completa em [DOCS.pt-BR.md → Limitações](security_auditor/DOCS.pt-BR.md#limitações).
 
@@ -93,7 +91,7 @@ security_auditor/
   CHANGELOG.md                  histórico de versões
   translations/                 rótulos das opções (pt-BR, en)
   app/auditor/                  código Python
-    scanners/                   static, deps, integrity, addon_*, traffic, dns
+    scanners/                   static, deps, integrity, addon_*, traffic
     web/ report/                interface do Ingress e relatório
   app/rules/semgrep/            regras próprias (python, javascript, addon)
 tests/                          pytest + fixtures (integrações limpa, ofuscada, adulterada)

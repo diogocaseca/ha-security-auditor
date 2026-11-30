@@ -10,9 +10,6 @@ poucos), roda uma varredura parcial só com o que mudou e, se houver achados a p
 configurado ou correspondência na lista negra, cria uma notificação no HA. Sempre dispara o
 evento ``security_auditor_alerta`` (para automações, ex.: aviso no celular).
 
-Também roda a verificação só de DNS (``intervalo_dns_minutos``, ``DnsWatcher``): relê o log do
-AdGuard/Pi-hole, atualiza a parte de DNS do relatório e avisa sobre achados de DNS novos.
-
 O auditor **não bloqueia** nada: a verificação acontece logo depois da instalação.
 """
 
@@ -29,7 +26,7 @@ from typing import Any
 
 from .i18n import Translator, normalize
 from .inventory import SKIP_DIRS, walk_files
-from .models import ComponentType, Finding, ScanResult, Severity
+from .models import ComponentType, ScanResult, Severity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -155,43 +152,6 @@ def build_alert(result: ScanResult, change: dict[str, str], min_level: str, lang
 _DISCLAIMER = ("O auditor aponta o que merece revisão; não decide sozinho que algo é malicioso.",
                ("The auditor points out what deserves review; it does not decide on its own that something "
                 "is malicious."))
-DNS_NOTIFICATION_ID = "security_auditor_rede_dns"
-
-
-def build_dns_alert(result: ScanResult, min_level: str, lang: str, ingress_url: str | None = None
-                    ) -> tuple[dict[str, Any] | None, tuple[str, str, str] | None]:
-    """Verificação de DNS: (evento, notificação). Evento só se houver achado de DNS novo."""
-    findings = [f for f in result.findings
-                if (f.component_type, f.component) == (ComponentType.NETWORK, "dns") and f.is_new
-                and not f.suppressed]
-    if not findings:
-        return None, None
-    counts = {sev.key: sum(1 for f in findings if f.severity is sev) for sev in Severity}
-    threshold = LEVELS.get(min_level)
-    serious = [f for f in findings if threshold is not None and f.severity >= threshold]
-    event = {"tipo": str(ComponentType.NETWORK), "componente": "dns", "mudanca": "verificacao_dns",
-             "versao": None, "achados": counts, "lista_negra": False, "alerta": bool(serious),
-             "scan_id": result.scan_id}
-    if not serious:
-        return event, None
-    en = lang == "en"
-    tr = Translator(lang)
-    names = _SEV_EN if en else _SEV_PT
-    summary = ", ".join(f"{counts[s.key]} {names[s]}" for s in sorted(Severity, reverse=True) if counts[s.key])
-    lines = ["The DNS check found something new in the queries made by Home Assistant." if en else
-             "A verificação de DNS encontrou algo novo nas consultas feitas pelo Home Assistant.", "",
-             ("- New findings: " if en else "- Achados novos: ") + summary]
-    for f in sorted(serious, key=lambda f: -int(f.severity))[:3]:
-        title = ((f.en or {}).get("title") if en else None) or f.title
-        lines.append(f"- {tr.t(f.severity.label)}: {title}")
-    lines.append("")
-    if ingress_url:
-        lines += [f"[{'Open Security Auditor' if en else 'Abrir o Security Auditor'}]({ingress_url})", ""]
-    lines.append(_DISCLAIMER[1] if en else _DISCLAIMER[0])
-    title = "Security Auditor: review DNS queries" if en else "Security Auditor: revise as consultas DNS"
-    return event, (DNS_NOTIFICATION_ID, title, "\n".join(lines))
-
-
 async def _ingress_url(supervisor: Any | None) -> str | None:
     if supervisor is None:
         return None
@@ -356,100 +316,3 @@ class InstallWatcher:
             sent = await _send(self._notifier, event, note, change["nome"])
             _LOGGER.info("Verificado após %s: %s %s (%s)%s", change["mudanca"], change["tipo"], change["nome"],
                          counts, sent)
-
-
-BUSY_RETRY = 60  # segundos: outra varredura rodando, tenta de novo logo depois
-
-
-class DnsWatcher:
-    """Roda a verificação só de DNS a cada ``interval`` segundos e avisa sobre achados novos.
-
-    Com ``peek`` (vigia de DNS), a cada ``peek_interval`` segundos busca só as consultas novas e roda a mesma
-    análise sem gravar relatório; se aparecer achado que daria aviso (``min_level``), roda a verificação de DNS
-    na hora, em vez de esperar o próximo intervalo. Assim o aviso chega em minutos sem gravar um relatório
-    inteiro a cada rodada (cartão SD).
-    """
-
-    def __init__(self, *, storage: Any, supervisor: Any | None, notifier: Any | None,
-                 run_job: Callable[[], Awaitable[ScanResult | None]], is_busy: Callable[[], bool],
-                 min_level: str, interval: float, retry: float = BUSY_RETRY,
-                 peek: Callable[[], Awaitable[list[Finding] | None]] | None = None,
-                 peek_interval: float = 0) -> None:
-        self._storage = storage
-        self._supervisor = supervisor
-        self._notifier = notifier
-        self._run_job = run_job
-        self._is_busy = is_busy
-        self._min_level = min_level
-        self._interval = interval or float("inf")
-        self._peek = peek if peek_interval > 0 else None
-        self._peek_interval = peek_interval
-        self._retry = min(retry, self._interval, peek_interval or retry)
-
-    async def run(self) -> None:
-        parts = []
-        if self._interval != float("inf"):
-            parts.append(f"verificação a cada {_every(self._interval)}")
-        if self._peek:
-            parts.append(f"vigia a cada {_every(self._peek_interval)}")
-        _LOGGER.info("DNS: %s", ", ".join(parts))
-        loop = asyncio.get_running_loop()
-        next_full = loop.time() + self._interval
-        while True:
-            step = self._peek_interval if self._peek else self._interval
-            await asyncio.sleep(max(1.0, min(step, next_full - loop.time())))
-            try:
-                if loop.time() >= next_full:
-                    done = await self.check()
-                else:
-                    done = await self.watch()
-                    if done is None:  # o vigia achou algo: verificação agora
-                        done = await self.check()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                _LOGGER.exception("Falha na verificação de DNS")
-                done = True
-            if done and loop.time() >= next_full - 1:
-                next_full = loop.time() + self._interval
-            elif not done:
-                await asyncio.sleep(self._retry)
-
-    async def watch(self) -> bool | None:
-        """Uma rodada do vigia. True = nada que dê aviso; None = rodar a verificação de DNS já; False = ocupado."""
-        if self._peek is None or self._is_busy():
-            return self._peek is None
-        found = await self._peek()
-        if not found:
-            return True
-        threshold = LEVELS.get(self._min_level)
-        serious = [f for f in found if threshold is not None and f.severity >= threshold]
-        if not serious:
-            return True
-        _LOGGER.info("Vigia de DNS: %d achado(s) novo(s) para avisar (%s); rodando a verificação de DNS",
-                     len(serious), ", ".join(sorted({f.rule_id.rsplit(".", 1)[-1] for f in serious})))
-        return None
-
-    async def check(self) -> bool:
-        """Uma rodada. False = não rodou (outra varredura em andamento): tentar de novo em breve."""
-        if self._is_busy():
-            return False
-        if await asyncio.to_thread(self._storage.latest_completed_id) is None:
-            return True  # ainda sem relatório: a primeira varredura completa já traz o DNS
-        result = await self._run_job()
-        if result is None:
-            return False  # outra varredura começou ou o usuário cancelou
-        if result.status != "concluida":
-            _LOGGER.warning("Verificação de DNS terminou como %s", result.status)
-            return True
-        await self.alert(result)
-        return True
-
-    async def alert(self, result: ScanResult) -> None:
-        lang = normalize(await asyncio.to_thread(self._storage.get_setting, "idioma"))
-        event, note = build_dns_alert(result, self._min_level, lang, await _ingress_url(self._supervisor))
-        if event is None:
-            return
-        counts = ", ".join(f"{k}={v}" for k, v in event["achados"].items() if v)
-        sent = await _send(self._notifier, event, note, "DNS")
-        _LOGGER.info("Verificação de DNS: achados novos (%s)%s", counts, sent)

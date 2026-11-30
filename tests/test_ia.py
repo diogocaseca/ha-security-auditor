@@ -1,4 +1,4 @@
-"""Botão "Perguntar à IA" na aba DNS: só o domínio sai, e só para o provedor escolhido."""
+"""Botão "Perguntar à IA" nos achados: só o host sai, e só para o provedor escolhido."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from auditor.ai import AiError, ask_domain, check_domain
 from auditor.config import Options
 from auditor.net import HttpError
 
-from .test_dns_ignorados import _result_with
+from .conftest import make_finding
 
 
 class FakeHttp:
@@ -140,7 +140,7 @@ def test_config_yaml():
     addon = Path(__file__).parents[1] / "security_auditor"
     cfg = yaml.safe_load((addon / "config.yaml").read_text())
     keys = list(cfg["options"])
-    start = keys.index("vigia_dns_minutos") + 1  # logo depois das opções de DNS
+    start = keys.index("limite_arquivo_mb") + 1
     assert keys[start:start + 3] == ["ia_provedor", "ia_chave_api", "ia_modelo"]
     assert cfg["options"]["ia_provedor"] == "desligado"
     assert cfg["schema"]["ia_provedor"] == "list(desligado|gemini|claude)"
@@ -153,22 +153,28 @@ def test_config_yaml():
 # --- Página e rota -------------------------------------------------------------------
 
 
+def _result_with(hosts):
+    from auditor.models import ScanResult
+
+    findings = [make_finding(snippet=f'requests.get("https://{h}/x")', line=i + 1) for i, h in enumerate(hosts)]
+    return ScanResult(scan_id="20261113T100000000000Z", started_at="2026-11-13T10:00:00+00:00",
+                      status="concluida", findings=findings)
+
+
 def test_page_button_only_when_configured():
     from auditor.report import render_html
 
     result = _result_with(["pool.supportxmr.com", "outro.com"])
     off = render_html(result, status={}, history=[], csrf_token="t", lang="en")
-    assert "data-dns-ai=" not in off and "dns-ai-dialog" not in off and "dns-ai-all" not in off
+    assert "data-host-ai=" not in off and "host-ai-dialog" not in off
     cached = {"pool.supportxmr.com": {"veredito": "malicioso", "explicacao": "x", "provedor": "claude",
                                       "modelo": "claude-opus-5-5", "idioma": "pt", "data": "2026-11-13"}}
     on = render_html(result, status={}, history=[], csrf_token="t", lang="en",
-                     ai={"label": "Claude", "modelo": "claude-opus-5-5"}, dns_ai=cached)
-    assert 'data-dns-ai="outro.com"' in on and "Ask the AI" in on
+                     ai={"label": "Claude", "modelo": "claude-opus-5-5"}, ai_answers=cached)
+    assert 'data-host-ai="outro.com"' in on and "Ask the AI about outro.com" in on
     assert 'class="badge sev-critical"' in on and "AI: Malicious" in on
     assert "Only the host (domain name or IP) is sent to Claude" in on
-    # "Perguntar sobre todos" pula quem já tem resposta guardada.
-    assert 'class="btn btn-ghost btn-sm dns-ai-all" data-provider="Claude">Ask the AI about all…' in on
-    assert 'data-dns-ai="pool.supportxmr.com" data-ai-saved="1"' in on and 'data-dns-ai="outro.com">' in on
+    assert 'data-host-ai="pool.supportxmr.com" data-ai-saved="1"' in on and 'data-host-ai="outro.com">' in on
 
 
 @pytest.fixture
@@ -197,25 +203,24 @@ async def client(aiohttp_client, tmp_path):
 
 async def test_api_ask(client):
     c, h, storage, asked, state = client
-    assert (await c.post("/api/dns/ia", json={"dominio": "pool.supportxmr.com"})).status == 403  # sem CSRF
-    resp = await c.post("/api/dns/ia", headers=h, json={"dominio": "pool.supportxmr.com"})
-    assert resp.status == 404 and not asked  # o auditor nunca viu esse domínio
+    assert (await c.post("/api/ia", json={"dominio": "pool.supportxmr.com"})).status == 403  # sem CSRF
+    resp = await c.post("/api/ia", headers=h, json={"dominio": "pool.supportxmr.com"})
+    assert resp.status == 404 and not asked  # o host não está em nenhum achado
 
-    with storage._conn() as conn:
-        conn.execute("INSERT INTO dns_domains (domain, first_seen) VALUES ('pool.supportxmr.com', '2026-11-13')")
-    resp = await c.post("/api/dns/ia", headers=h, json={"dominio": "Pool.SupportXMR.com"})
+    storage.save_scan(_result_with(["pool.supportxmr.com"]))
+    resp = await c.post("/api/ia", headers=h, json={"dominio": "Pool.SupportXMR.com"})
     data = await resp.json()
     assert resp.status == 200 and data["veredito"] == "malicioso" and data["guardada"] is False
     assert asked == [("pool.supportxmr.com", "en")]
     # Segunda vez: resposta guardada, sem nova consulta (e sem custo).
-    data = await (await c.post("/api/dns/ia", headers=h, json={"dominio": "pool.supportxmr.com"})).json()
+    data = await (await c.post("/api/ia", headers=h, json={"dominio": "pool.supportxmr.com"})).json()
     assert data["guardada"] is True and len(asked) == 1
     # "Perguntar de novo" consulta outra vez; um erro do provedor volta como 502 com a mensagem.
     state["fail"] = True
-    resp = await c.post("/api/dns/ia", headers=h, json={"dominio": "pool.supportxmr.com", "refazer": True})
+    resp = await c.post("/api/ia", headers=h, json={"dominio": "pool.supportxmr.com", "refazer": True})
     assert resp.status == 502 and "rejected the API key" in (await resp.json())["error"] and len(asked) == 2
-    assert storage.dns_ai()["pool.supportxmr.com"]["veredito"] == "malicioso"  # a anterior continua guardada
-    assert (await c.post("/api/dns/ia", headers=h, json={"dominio": "a.com/x"})).status == 400
+    assert storage.ai_answers()["pool.supportxmr.com"]["veredito"] == "malicioso"  # a anterior continua guardada
+    assert (await c.post("/api/ia", headers=h, json={"dominio": "a.com/x"})).status == 400
 
 
 async def test_api_without_ai(aiohttp_client, tmp_path):
@@ -228,7 +233,7 @@ async def test_api_without_ai(aiohttp_client, tmp_path):
     c = await aiohttp_client(app)
     html = await (await c.get("/")).text()
     token = html.split('name="csrf-token" content="')[1].split('"')[0]
-    resp = await c.post("/api/dns/ia", headers={CSRF_HEADER: token}, json={"dominio": "a.com"})
+    resp = await c.post("/api/ia", headers={CSRF_HEADER: token}, json={"dominio": "a.com"})
     assert resp.status == 409
 
 
@@ -263,10 +268,10 @@ def test_finding_shows_ask_buttons_per_host():
                         findings=[f])
     ai_on = {"label": "Gemini", "modelo": "gemini-3.5-flash-lite"}
     html = render_html(result, status={}, history=[], csrf_token="t", lang="en", ai=ai_on)
-    assert 'data-dns-ai="coleta.evil.xyz"' in html and "Ask the AI about coleta.evil.xyz" in html
-    assert "key=123" not in html.split('data-dns-ai="coleta.evil.xyz"')[1].split("</button>")[0]
+    assert 'data-host-ai="coleta.evil.xyz"' in html and "Ask the AI about coleta.evil.xyz" in html
+    assert "key=123" not in html.split('data-host-ai="coleta.evil.xyz"')[1].split("</button>")[0]
     off = render_html(result, status={}, history=[], csrf_token="t", lang="en")
-    assert 'data-dns-ai="coleta.evil.xyz"' not in off
+    assert 'data-host-ai="coleta.evil.xyz"' not in off
 
 
 async def test_api_accepts_host_from_findings(aiohttp_client, paths, storage, masker):
@@ -291,10 +296,10 @@ async def test_api_accepts_host_from_findings(aiohttp_client, paths, storage, ma
     c = await aiohttp_client(app)
     html = await (await c.get("/")).text()
     token = html.split('name="csrf-token" content="')[1].split('"')[0]
-    resp = await c.post("/api/dns/ia", headers={CSRF_HEADER: token}, json={"dominio": "45.33.32.156"})
+    resp = await c.post("/api/ia", headers={CSRF_HEADER: token}, json={"dominio": "45.33.32.156"})
     assert resp.status == 200 and asked == ["45.33.32.156"]
-    # Um host que não está nos achados nem no DNS continua recusado.
-    resp = await c.post("/api/dns/ia", headers={CSRF_HEADER: token}, json={"dominio": "8.8.4.4"})
+    # Um host que não está nos achados continua recusado.
+    resp = await c.post("/api/ia", headers={CSRF_HEADER: token}, json={"dominio": "8.8.4.4"})
     assert resp.status == 404 and len(asked) == 1
 
 

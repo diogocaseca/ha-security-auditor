@@ -23,7 +23,6 @@ from ..config import AllowlistEntry
 from ..i18n import LANGS, Bi, english, normalize
 from ..models import Severity
 from ..report import export_json, render_html, to_json
-from ..scanners.dns import ignore_pattern
 from ..scheduler import Scheduler
 from ..storage import Storage
 
@@ -176,14 +175,11 @@ def create_app(
     allowed_peers: set | None = None,
     config_allowlist: tuple[AllowlistEntry, ...] = (),
     on_change: Callable[[], Awaitable[None]] | None = None,
-    dns_state: dict[str, Any] | None = None,
-    dns_check: Callable[[], Awaitable[list[dict[str, Any]]]] | None = None,
     blocklist_cache_dir: Path | None = None,  # onde fica a lista comunitária baixada
     community_enabled: bool = True,
     ai: dict[str, Any] | None = None,  # {"label", "modelo", "ask": async (dominio, idioma) -> resposta}
     config_dir: Path | None = None,  # /config (só leitura): foto dos arquivos ao excluir um componente
 ) -> web.Application:
-    dns = dns_state if dns_state is not None else {"configurado": False, "testando": False, "resultados": []}
     peers = allowed_peers if allowed_peers is not None else _allowed_peers()
     csrf_token = secrets.token_urlsafe(32)
     ai_lock = asyncio.Lock()  # uma consulta à IA por vez
@@ -229,14 +225,13 @@ def create_app(
             page = 1
         history = await asyncio.to_thread(storage.list_scans, HISTORY_PAGE_SIZE, (page - 1) * HISTORY_PAGE_SIZE)
         ignored = await asyncio.to_thread(storage.list_ignored)
-        dns_ignored = await asyncio.to_thread(storage.list_dns_ignored)
         blocklist = await asyncio.to_thread(_blocklist_view)
         lang = normalize(await asyncio.to_thread(storage.get_setting, "idioma"))
         for row, entry in zip(ignored, await asyncio.to_thread(storage.ignore_entries), strict=True):
             row["pula_varredura"] = skips_whole_component(entry)
         html = render_html(
             result,
-            status={**scheduler.status(), "progress": dict(progress), "dns": dns},
+            status={**scheduler.status(), "progress": dict(progress)},
             history=history,
             csrf_token=csrf_token,
             viewing_latest=result is None or result.scan_id == latest_id,
@@ -244,27 +239,16 @@ def create_app(
             config_allowlist=config_allowlist,
             history_page={"page": page, "pages": pages, "total": total, "scan": scan_id},
             blocklist=blocklist,
-            dns_ignored=dns_ignored,
             lang=lang,
             ai={"label": ai["label"], "modelo": ai["modelo"]} if ai else None,
-            dns_ai=await asyncio.to_thread(storage.dns_ai) if ai else None,
+            ai_answers=await asyncio.to_thread(storage.ai_answers) if ai else None,
             excluded=await asyncio.to_thread(storage.list_excluded),
             skip_entries=config_allowlist + tuple(await asyncio.to_thread(storage.ignore_entries)),
         )
         return web.Response(text=html, content_type="text/html", charset="utf-8")
 
     async def status(request: web.Request) -> web.Response:
-        return web.json_response({**scheduler.status(), "progress": dict(progress), "dns": dns})
-
-    async def dns_check_now(request: web.Request) -> web.Response:
-        if dns_check is None or not dns.get("configurado"):
-            return web.json_response({"error": await _say(Bi("Nenhum servidor DNS configurado",
-                                                             "No DNS server configured"))}, status=409)
-        if dns.get("testando"):
-            return web.json_response({"error": await _say(Bi("Teste já em andamento", "Test already running"))},
-                                     status=409)
-        _LOGGER.info("Teste de conexão DNS solicitado pela interface")
-        return web.json_response({"resultados": await dns_check()})
+        return web.json_response({**scheduler.status(), "progress": dict(progress)})
 
     async def scan_now(request: web.Request) -> web.Response:
         accepted = scheduler.request_scan()
@@ -381,74 +365,12 @@ def create_app(
         await _changed()
         return web.Response(status=204)
 
-    # --- Domínios ignorados (aba DNS): valem na próxima varredura ----------------------
-
-    def _entry_id(request: web.Request) -> int:
-        try:
-            return int(request.match_info["entry_id"])
-        except ValueError:
-            raise web.HTTPNotFound() from None
-
-    async def add_dns_ignored(request: web.Request) -> web.Response:
-        """Inclui um domínio ({"dominio"}) ou vários de uma vez ({"dominios": [...]}, "Ignorar todos")."""
-        try:
-            body = await request.json()
-            if not isinstance(body, dict):
-                raise InvalidEntryError(Bi("Informe o domínio", "Provide the domain"))
-            many = body.get("dominios")
-            if many is not None:
-                if (not isinstance(many, list) or not many or len(many) > MAX_IGNORED
-                        or not all(isinstance(d, str) for d in many)):
-                    raise InvalidEntryError(Bi("Lista de domínios inválida", "Invalid domain list"))
-                patterns = list(dict.fromkeys(ignore_pattern(d) for d in many))
-            elif isinstance(body.get("dominio"), str):
-                patterns = [ignore_pattern(body["dominio"])]
-            else:
-                raise InvalidEntryError(Bi("Informe o domínio", "Provide the domain"))
-            reason = parse_reason({"reason": body.get("motivo") if isinstance(body.get("motivo"), str) else ""})
-        except InvalidEntryError as err:
-            return web.json_response({"error": await _say(err.args[0])}, status=400)
-        except ValueError as err:
-            msg = err.args[0] if err.args and isinstance(err.args[0], Bi) else Bi("JSON inválido", "Invalid JSON")
-            return web.json_response({"error": await _say(msg)}, status=400)
-        if len(await asyncio.to_thread(storage.list_dns_ignored)) + len(patterns) > MAX_IGNORED:
-            return web.json_response({"error": await _say(Bi(f"Limite de {MAX_IGNORED} itens na lista",
-                                                             f"Limit of {MAX_IGNORED} items in the list"))}, status=400)
-        now = datetime.now(UTC).isoformat(timespec="seconds")
-        ids = [i for p in patterns if (i := await asyncio.to_thread(storage.add_dns_ignored, p, reason, now))]
-        if not ids:
-            what = patterns[0] if len(patterns) == 1 else f"{len(patterns)}"
-            return web.json_response({"error": await _say(Bi(f"{what} já está na lista",
-                                                             f"{what} is already in the list"))}, status=409)
-        _LOGGER.info("Domínio(s) incluído(s) na lista de ignorados do DNS: %d de %d (%s)", len(ids), len(patterns),
-                     ", ".join(patterns[:5]) + (" …" if len(patterns) > 5 else ""))
-        return web.json_response({"id": ids[0], "ids": ids, "dominio": patterns[0]}, status=201)
-
-    async def edit_dns_ignored(request: web.Request) -> web.Response:
-        entry_id = _entry_id(request)
-        try:
-            reason = parse_reason(await request.json())
-        except (InvalidEntryError, ValueError) as err:
-            msg = await _say(err.args[0] if isinstance(err, InvalidEntryError) else Bi("JSON inválido", "Invalid JSON"))
-            return web.json_response({"error": msg}, status=400)
-        if not await asyncio.to_thread(storage.update_dns_ignored_reason, entry_id, reason):
-            raise web.HTTPNotFound(text="Item não encontrado")
-        _LOGGER.info("Motivo editado na lista de domínios ignorados: #%d", entry_id)
-        return web.json_response({"id": entry_id, "reason": reason})
-
-    async def remove_dns_ignored(request: web.Request) -> web.Response:
-        entry_id = _entry_id(request)
-        if not await asyncio.to_thread(storage.remove_dns_ignored, entry_id):
-            raise web.HTTPNotFound(text="Item não encontrado")
-        _LOGGER.info("Domínio removido da lista de ignorados do DNS: #%d", entry_id)
-        return web.Response(status=204)
-
     def _finding_hosts() -> set[str]:
         result = storage.load_latest()
         return {h for f in (result.findings if result else []) for h in finding_hosts(f.snippet)}
 
     async def ask_ai(request: web.Request) -> web.Response:
-        """Pergunta à IA sobre um domínio da tabela de DNS ({"dominio", "refazer"}).
+        """Pergunta à IA sobre um host citado num achado ({"dominio", "refazer"}).
 
         Só o nome do domínio sai do add-on, e só para o provedor configurado (opção ia_provedor).
         """
@@ -461,14 +383,12 @@ def create_app(
         except ValueError as err:
             msg = err.args[0] if err.args and isinstance(err.args[0], Bi) else Bi("JSON inválido", "Invalid JSON")
             return web.json_response({"error": await _say(msg)}, status=400)
-        # Só domínios que o auditor viu nas consultas do HA ou hosts dos achados do relatório mais recente:
-        # o botão não vira um consultor genérico.
-        if domain not in await asyncio.to_thread(storage.known_dns_domains) \
-                and domain not in await asyncio.to_thread(_finding_hosts):
-            return web.json_response({"error": await _say(Bi("Este domínio ou IP não está no DNS nem nos achados",
-                                                             "This domain or IP is not in DNS or in the findings"))},
+        # Só hosts dos achados do relatório mais recente: o botão não vira um consultor genérico.
+        if domain not in await asyncio.to_thread(_finding_hosts):
+            return web.json_response({"error": await _say(Bi("Este domínio ou IP não está nos achados",
+                                                             "This domain or IP is not in the findings"))},
                                      status=404)
-        cached = (await asyncio.to_thread(storage.dns_ai, domain)).get(domain)
+        cached = (await asyncio.to_thread(storage.ai_answers, domain)).get(domain)
         if cached and not body.get("refazer"):
             return web.json_response({**cached, "dominio": domain, "guardada": True})
         if ai_lock.locked():
@@ -482,7 +402,7 @@ def create_app(
                 _LOGGER.warning("Consulta à IA sobre %s falhou: %s", domain, err.args[0])
                 return web.json_response({"error": await _say(err.args[0])}, status=502)
         now = datetime.now(UTC).isoformat(timespec="seconds")
-        await asyncio.to_thread(storage.save_dns_ai, domain, answer, lang, now)
+        await asyncio.to_thread(storage.save_ai_answer, domain, answer, lang, now)
         return web.json_response({**answer, "idioma": lang, "data": now, "dominio": domain, "guardada": False})
 
     # --- Componentes excluídos da tabela ("Excluir…") ---------------------------------
@@ -646,15 +566,11 @@ def create_app(
             web.get("/api/status", status),
             web.post("/api/scan", scan_now),
             web.post("/api/scan/cancel", cancel_scan),
-            web.post("/api/dns/check", dns_check_now),
             web.get("/api/ignored", list_ignored),
             web.post("/api/ignored", add_ignored),
             web.patch("/api/ignored/{entry_id}", edit_ignored),
             web.delete("/api/ignored/{entry_id}", remove_ignored),
-            web.post("/api/dns/ignorados", add_dns_ignored),
-            web.patch("/api/dns/ignorados/{entry_id}", edit_dns_ignored),
-            web.delete("/api/dns/ignorados/{entry_id}", remove_dns_ignored),
-            web.post("/api/dns/ia", ask_ai),
+            web.post("/api/ia", ask_ai),
             web.post("/api/componentes/excluidos", exclude_component),
             web.delete("/api/componentes/excluidos/{tipo}/{nome}", restore_component),
             web.post("/api/idioma", set_language),

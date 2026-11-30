@@ -1,11 +1,10 @@
-"""Listas públicas de ameaças e de DNS cifrado, baixadas do GitHub e comparadas localmente.
+"""Lista pública de ameaças, baixada do GitHub e comparada localmente com os domínios citados no código.
 
 - **Ameaças:** *Threat Intelligence Feeds* do HaGeZi, versão média (malware, phishing, C2, golpes;
   centenas de milhares de domínios, atualizada várias vezes por dia).
-- **DNS cifrado:** *Encrypted DNS Bypass* do HaGeZi (servidores DoH/DoT/DoQ conhecidos).
 
-Nada sai do add-on: as listas são só baixadas (``raw.githubusercontent.com``, como as outras listas
-do auditor) e guardadas por ``FEED_TTL``. A comparação lê o arquivo linha a linha procurando só os
+Nada sai do add-on: a lista é só baixada (``raw.githubusercontent.com``, como as outras listas
+do auditor) e guardada por ``FEED_TTL``. A comparação lê o arquivo linha a linha procurando só os
 nomes de interesse, sem carregar a lista inteira na memória.
 
 Uma entrada da lista vale para o domínio e para todos os subdomínios dele.
@@ -28,22 +27,10 @@ _LOGGER = logging.getLogger(__name__)
 _BASE = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/"
 FEEDS = {
     "ameacas": (_BASE + "tif.medium-onlydomains.txt", "HaGeZi Threat Intelligence Feeds (medium)"),
-    "dns_cifrado": (_BASE + "doh-onlydomains.txt", "HaGeZi Encrypted DNS Bypass"),
 }
 FEED_TTL = 12 * 3600
 MAX_FEED_BYTES = 64 * 1024 * 1024
 _locks: dict[str, asyncio.Lock] = {}
-
-# Usada se a lista de DNS cifrado não puder ser baixada (nunca há só "nada").
-DOH_FALLBACK = frozenset({
-    "dns.google", "dns.google.com", "cloudflare-dns.com", "one.one.one.one", "dns.quad9.net", "dns9.quad9.net",
-    "dns10.quad9.net", "dns11.quad9.net", "doh.opendns.com", "doh.familyshield.opendns.com", "dns.adguard-dns.com",
-    "dns.adguard.com", "unfiltered.adguard-dns.com", "family.adguard-dns.com", "doh.cleanbrowsing.org",
-    "dns.nextdns.io", "doh.mullvad.net", "dns.mullvad.net", "dns.controld.com", "freedns.controld.com",
-    "doh.dns.sb", "dns.alidns.com", "doh.pub", "dns.pub", "doh.360.cn", "dns0.eu", "doh.libredns.gr",
-    "dns.digitale-gesellschaft.ch", "doh.ffmuc.net", "dns.twnic.tw",
-})
-
 
 def suffixes(domain: str) -> list[str]:
     """O próprio domínio e os pais com pelo menos dois rótulos: a.b.exemplo.com -> ..., exemplo.com."""
@@ -105,7 +92,5 @@ async def lookup(http: SafeHttpClient, cache_dir: Path, name: str, domains: set[
     path = await feed_path(http, cache_dir, name)
     candidates = {s for d in domains for s in suffixes(d)}
     entries = await asyncio.to_thread(matches, path, candidates)
-    if path is None and name == "dns_cifrado":
-        entries = candidates & DOH_FALLBACK
     out = {d: e for d in domains if (e := listed(d, entries))}
-    return out, path is not None or name == "dns_cifrado"
+    return out, path is not None

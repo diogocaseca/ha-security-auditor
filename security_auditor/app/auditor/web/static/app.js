@@ -31,8 +31,8 @@
   // Preferência "Esconder componentes sem achados" (marcada por padrão), lembrada neste navegador.
   const HIDE_KEY = "auditor.esconderVazios";
   try { if (localStorage.getItem(HIDE_KEY) === "0") state.hideEmpty = false; } catch (e) { /* sem armazenamento */ }
-  const VIEWS = ["ignorados", "historico", "listanegra", "dns"];
-  const TAB_VIEWS = ["historico", "listanegra", "dns"]; // abas próprias; o resto pertence a "Início"
+  const VIEWS = ["ignorados", "historico", "listanegra"];
+  const TAB_VIEWS = ["historico", "listanegra"]; // abas próprias; o resto pertence a "Início"
 
   // --- Estado na URL --------------------------------------------------------------
   // ?componente=X abre a tela de achados do componente; ?niveis=critical,high guarda os
@@ -80,7 +80,6 @@
     document.body.classList.toggle("view-ignored", state.view === "ignorados");
     document.body.classList.toggle("view-history", state.view === "historico");
     document.body.classList.toggle("view-blocklist", state.view === "listanegra");
-    document.body.classList.toggle("view-dns", state.view === "dns");
     const activeTab = TAB_VIEWS.includes(state.view) ? state.view : "inicio";
     document.querySelectorAll("[data-tab]").forEach((t) =>
       t.setAttribute("aria-selected", t.dataset.tab === activeTab ? "true" : "false"));
@@ -171,7 +170,7 @@
       apply();
     }));
 
-  // --- Realce da linha clicada (tabela de componentes e tabela de domínios do DNS) -------
+  // --- Realce da linha clicada (tabela de componentes e tabelas com busca) -------
   // Um clique realça a linha; outro clique nela tira o realce. Botões e links da linha seguem normais.
   document.querySelectorAll("#components tbody, [data-search-body]").forEach((body) =>
     body.addEventListener("click", (ev) => {
@@ -182,7 +181,7 @@
       row.classList.toggle("row-selected", on);
     }));
 
-  // --- Busca nas tabelas (lista de ignorados, domínios do DNS e domínios ignorados) --------
+  // --- Busca nas tabelas (lista de ignorados e listas negras) --------
   // Esconde as linhas sem o texto (classe própria: não mexe nas linhas escondidas por outro motivo).
   document.querySelectorAll("[data-table-search]").forEach((input) =>
     input.addEventListener("input", () => {
@@ -200,7 +199,7 @@
     // Guarda a posição do resumo para voltar ao mesmo ponto.
     try {
       if (component && TAB_VIEWS.includes(state.view)) {
-        // Componente aberto a partir de uma aba (ex.: "Ver achados" na aba DNS): empilha,
+        // Componente aberto a partir de uma aba (ex.: um link na aba de histórico): empilha,
         // para "Voltar" retornar à aba de origem.
         history.replaceState({ ...(history.state || {}), scroll: window.scrollY }, "", urlFor(null, state.view));
         history.pushState({ opened: true }, "", urlFor(component, null));
@@ -656,157 +655,8 @@
       });
     }));
 
-  // Teste de conexão com os servidores DNS (o resultado da inicialização já vem na página).
-  const dnsBtn = document.getElementById("dns-check");
-  dnsBtn?.addEventListener("click", async () => {
-    dnsBtn.disabled = true;
-    dnsBtn.textContent = T("Testando…");
-    try {
-      await post("api/dns/check");
-    } catch (e) { /* o resultado (ou a falha) aparece ao recarregar */ }
-    window.location.reload();
-  });
-  // Se o teste da inicialização ainda estiver rodando, atualiza quando terminar.
-  if (dnsBtn && dnsBtn.disabled) {
-    const waitDns = async () => {
-      try {
-        const data = await (await fetch("api/status", { cache: "no-store" })).json();
-        if (data.dns && !data.dns.testando) { window.location.reload(); return; }
-      } catch (e) { /* tenta de novo */ }
-      setTimeout(waitDns, 2000);
-    };
-    setTimeout(waitDns, 2000);
-  }
-
-  // --- Domínios ignorados (aba DNS) ----------------------------------------------------
-  const dnsDialog = document.getElementById("dns-ignore-dialog");
-  const dnsForm = document.getElementById("dns-ignore-form");
-  const dnsError = document.getElementById("dns-ignore-error");
-  let dnsMany = null; // "Ignorar todos": lista de domínios da tabela
-  function openDnsIgnore(domain, many, selected) {
-    dnsForm.reset();
-    dnsError.hidden = true;
-    dnsMany = many || null;
-    dnsForm.elements.domain.value = domain || "";
-    dnsForm.elements.domain.required = !dnsMany;
-    document.getElementById("dns-ignore-one").hidden = !!dnsMany;
-    document.getElementById("dns-ignore-hint").hidden = !!dnsMany;
-    const manyEl = document.getElementById("dns-ignore-many");
-    manyEl.hidden = !dnsMany;
-    document.getElementById("dns-ignore-many-warn").hidden = !dnsMany;
-    const lista = dnsMany ? dnsMany.slice(0, 8).join(", ") + (dnsMany.length > 8 ? ", …" : "") : "";
-    if (dnsMany) manyEl.textContent = selected
-      ? T("Os {n} domínios selecionados: {lista}", { n: dnsMany.length, lista })
-      : T("Todos os {n} domínios da tabela que ainda não estão ignorados: {lista}", { n: dnsMany.length, lista });
-    document.getElementById("dns-ignore-title").textContent = dnsMany
-      ? (selected ? T("Ignorar domínios selecionados") : T("Ignorar todos os domínios")) : T("Ignorar domínio");
-    dnsDialog.showModal();
-    (domain || dnsMany ? dnsForm.elements.reason : dnsForm.elements.domain).focus();
-  }
-  // Sem domínio para ignorar (todos já ignorados), o botão some.
-  const syncDnsBulk = (showingIgnored) => {
-    document.querySelectorAll(".dns-ignore-all").forEach((b) => {
-      b.hidden = showingIgnored || !b.closest(".dns-domains").querySelector("[data-dns-ignore]");
-    });
-    // Com "Mostrar domínios ignorados", os botões em massa da tabela principal somem.
-    document.querySelectorAll(".dns-ai-all").forEach((b) => { b.hidden = showingIgnored; });
-    document.querySelectorAll(".dns-ignore-selected").forEach((b) => {
-      b.hidden = showingIgnored || !b.closest(".dns-domains").querySelector(".dns-select:checked");
-    });
-  };
-  syncDnsBulk(false);
-  document.querySelectorAll(".dns-ignore-all").forEach((b) =>
-    b.addEventListener("click", () => {
-      const list = Array.from(b.closest(".dns-domains").querySelectorAll("[data-dns-ignore]"))
-        .map((x) => x.dataset.dnsIgnore);
-      if (list.length) openDnsIgnore("", list);
-    }));
-  // Seleção de domínios: caixa por linha, "selecionar todos" (só linhas visíveis) e "Ignorar selecionados".
-  document.querySelectorAll(".dns-domains").forEach((table) => {
-    const button = table.querySelector(".dns-ignore-selected");
-    const all = table.querySelector(".dns-select-all");
-    const boxes = () => Array.from(table.querySelectorAll(".dns-select"));
-    const visible = (b) => !b.closest("tr").hidden && !b.closest("tr").classList.contains("search-hidden");
-    const sync = () => {
-      const chosen = boxes().filter((b) => b.checked);
-      if (button) {
-        button.hidden = chosen.length === 0 || !!document.getElementById("dns-show-ignored")?.checked;
-        button.textContent = T("Ignorar selecionados ({n})…", { n: chosen.length });
-      }
-      const shown = boxes().filter(visible);
-      if (all) {
-        const n = shown.filter((b) => b.checked).length;
-        all.checked = shown.length > 0 && n === shown.length;
-        all.indeterminate = n > 0 && n < shown.length;
-      }
-    };
-    all?.addEventListener("change", () => {
-      boxes().filter(visible).forEach((b) => { b.checked = all.checked; });
-      sync();
-    });
-    table.addEventListener("change", (ev) => { if (ev.target.classList.contains("dns-select")) sync(); });
-    // A busca muda o que é "visível": atualiza o estado da caixa do cabeçalho.
-    table.querySelectorAll("[data-table-search]").forEach((i) => i.addEventListener("input", sync));
-    button?.addEventListener("click", () => {
-      const chosen = boxes().filter((b) => b.checked).map((b) => b.value);
-      if (chosen.length) openDnsIgnore("", chosen, true);
-    });
-    sync();
-  });
-  document.querySelectorAll(".dns-ignore-add").forEach((b) => b.addEventListener("click", () => openDnsIgnore("")));
-  document.querySelectorAll("[data-dns-ignore]").forEach((b) =>
-    b.addEventListener("click", () => openDnsIgnore(b.dataset.dnsIgnore)));
-  document.getElementById("dns-ignore-cancel")?.addEventListener("click", () => dnsDialog.close());
-  dnsForm?.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const submit = document.getElementById("dns-ignore-submit");
-    submit.disabled = true;
-    try {
-      const motivo = dnsForm.elements.reason.value;
-      const resp = await post("api/dns/ignorados", dnsMany ? { dominios: dnsMany, motivo }
-                                                           : { dominio: dnsForm.elements.domain.value, motivo });
-      if (resp.status === 201) { window.location.reload(); return; }
-      const data = await resp.json().catch(() => ({}));
-      dnsError.textContent = data.error || T("Não foi possível incluir (HTTP {status}).", { status: resp.status });
-      dnsError.hidden = false;
-    } catch (e) {
-      dnsError.textContent = T("Não foi possível incluir.");
-      dnsError.hidden = false;
-    } finally {
-      submit.disabled = false;
-    }
-  });
-  document.querySelectorAll("[data-dns-unignore]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      if (!window.confirm(T("Remover da lista de domínios ignorados? Ele volta aos achados na próxima varredura."))) return;
-      b.disabled = true;
-      try {
-        const resp = await post("api/dns/ignorados/" + encodeURIComponent(b.dataset.dnsUnignore), undefined, "DELETE");
-        if (resp.status === 204 || resp.status === 404) { window.location.reload(); return; }
-        throw new Error("HTTP " + resp.status);
-      } catch (e) {
-        b.disabled = false;
-        window.alert(T("Não foi possível remover da lista."));
-      }
-    }));
-  // "Mostrar domínios ignorados": troca a tabela de domínios consultados pela lista de ignorados.
-  // A escolha fica guardada na aba do navegador (sobrevive ao recarregar depois de editar/remover).
-  const showIgnored = document.getElementById("dns-show-ignored");
-  function syncDnsView() {
-    const on = showIgnored.checked;
-    document.querySelectorAll(".dns-main-table").forEach((t) => { t.hidden = on; });
-    syncDnsBulk(on);
-    document.getElementById("dns-ignored").hidden = !on;
-    try { sessionStorage.setItem("dnsIgnorados", on ? "1" : "0"); } catch (e) { /* sem armazenamento */ }
-  }
-  if (showIgnored) {
-    try { showIgnored.checked = sessionStorage.getItem("dnsIgnorados") === "1"; } catch (e) { /* padrão */ }
-    showIgnored.addEventListener("change", syncDnsView);
-    syncDnsView();
-  }
-
-  // --- Perguntar à IA sobre um domínio (opção ia_provedor) ----------------------------
-  const aiDialog = document.getElementById("dns-ai-dialog");
+  // --- Perguntar à IA sobre um host citado num achado (opção ia_provedor) ----------------------------
+  const aiDialog = document.getElementById("host-ai-dialog");
   const AI_VERDICTS = { malicioso: "Malicioso", suspeito: "Suspeito",
                         provavelmente_seguro: "Provavelmente seguro", desconhecido: "Desconhecido" };
   const AI_BADGE = { malicioso: "sev-critical", suspeito: "sev-medium" };
@@ -814,11 +664,11 @@
   let aiChanged = false;
   async function askAi(domain, again) {
     aiDomain = domain;
-    const status = document.getElementById("dns-ai-status");
-    const result = document.getElementById("dns-ai-result");
-    const error = document.getElementById("dns-ai-error");
-    const againBtn = document.getElementById("dns-ai-again");
-    document.getElementById("dns-ai-domain").textContent = domain;
+    const status = document.getElementById("host-ai-status");
+    const result = document.getElementById("host-ai-result");
+    const error = document.getElementById("host-ai-error");
+    const againBtn = document.getElementById("host-ai-again");
+    document.getElementById("host-ai-domain").textContent = domain;
     error.hidden = true;
     result.hidden = true;
     status.textContent = T("Consultando o {provedor}…", { provedor: aiDialog.dataset.provider });
@@ -826,16 +676,16 @@
     againBtn.disabled = true;
     if (!aiDialog.open) aiDialog.showModal();
     try {
-      const resp = await post("api/dns/ia", { dominio: domain, refazer: !!again });
+      const resp = await post("api/ia", { dominio: domain, refazer: !!again });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.error || T("Não foi possível consultar a IA (HTTP {status}).", { status: resp.status }));
-      const badge = document.getElementById("dns-ai-verdict");
+      const badge = document.getElementById("host-ai-verdict");
       badge.className = "badge " + (AI_BADGE[data.veredito] || "badge-muted");
       badge.textContent = T(AI_VERDICTS[data.veredito] || data.veredito);
-      document.getElementById("dns-ai-explanation").textContent = data.explicacao;
+      document.getElementById("host-ai-explanation").textContent = data.explicacao;
       // Dados públicos que foram junto com o host (DNS e RDAP), para a pessoa conferir também.
-      const factsBox = document.getElementById("dns-ai-facts-box");
-      const factsList = document.getElementById("dns-ai-facts");
+      const factsBox = document.getElementById("host-ai-facts-box");
+      const factsList = document.getElementById("host-ai-facts");
       if (factsBox && factsList) {
         factsList.replaceChildren(...(data.fatos || []).map((line) => {
           const li = document.createElement("li");
@@ -846,7 +696,7 @@
       }
       let when = data.data || "";
       try { when = new Date(data.data).toLocaleString(); } catch (e) { /* data como veio */ }
-      document.getElementById("dns-ai-meta").textContent =
+      document.getElementById("host-ai-meta").textContent =
         T(data.guardada ? "Resposta guardada de {data} · {modelo}" : "Consultado agora · {modelo}",
           { data: when, modelo: data.modelo });
       result.hidden = false;
@@ -859,52 +709,11 @@
       againBtn.disabled = false;
     }
   }
-  // "Perguntar à IA sobre todos": uma pergunta por vez, só domínios visíveis e ainda sem resposta.
-  // Clicar de novo durante as perguntas para depois da atual.
-  document.querySelectorAll(".dns-ai-all").forEach((all) => {
-    const label = all.textContent;
-    let running = false;
-    let stop = false;
-    all.addEventListener("click", async () => {
-      if (running) { stop = true; all.textContent = T("Parando…"); return; }
-      const table = all.closest(".dns-domains");
-      const pending = Array.from(table.querySelectorAll("[data-dns-ai]"))
-        .filter((b) => !b.dataset.aiSaved && !b.closest("tr").hidden && !b.closest("tr").classList.contains("search-hidden"))
-        .map((b) => b.dataset.dnsAi);
-      if (!pending.length) {
-        window.alert(T("Todos os domínios visíveis já têm resposta da IA."));
-        return;
-      }
-      if (!window.confirm(T("Perguntar ao {provedor} sobre {n} domínio(s)? Só o nome de cada domínio é enviado, uma pergunta por vez. O uso é cobrado pelo provedor, na sua conta.",
-        { provedor: all.dataset.provider, n: pending.length }))) return;
-      running = true;
-      stop = false;
-      let done = 0;
-      let error = null;
-      for (const dominio of pending) {
-        if (stop) break;
-        all.textContent = T("Perguntando {i} de {n}… (clique para parar)", { i: done + 1, n: pending.length });
-        try {
-          const resp = await post("api/dns/ia", { dominio });
-          const data = await resp.json().catch(() => ({}));
-          if (!resp.ok) { error = data.error || "HTTP " + resp.status; break; }
-          done++;
-        } catch (e) {
-          error = e.message;
-          break;
-        }
-      }
-      running = false;
-      all.textContent = label;
-      if (error) window.alert(T("Parou depois de {n} resposta(s): {erro}", { n: done, erro: error }));
-      if (done) window.location.reload();
-    });
-  });
-  document.querySelectorAll("[data-dns-ai]").forEach((b) =>
-    b.addEventListener("click", () => askAi(b.dataset.dnsAi, false)));
-  document.getElementById("dns-ai-again")?.addEventListener("click", () => { if (aiDomain) askAi(aiDomain, true); });
-  document.getElementById("dns-ai-close")?.addEventListener("click", () => aiDialog.close());
-  // Resposta nova: recarrega para o selo "IA: …" aparecer na linha do domínio.
+  document.querySelectorAll("[data-host-ai]").forEach((b) =>
+    b.addEventListener("click", () => askAi(b.dataset.hostAi, false)));
+  document.getElementById("host-ai-again")?.addEventListener("click", () => { if (aiDomain) askAi(aiDomain, true); });
+  document.getElementById("host-ai-close")?.addEventListener("click", () => aiDialog.close());
+  // Resposta nova: recarrega para o selo "IA: …" aparecer no achado.
   aiDialog?.addEventListener("close", () => { if (aiChanged) window.location.reload(); });
 
   // --- Lista negra pessoal (aba "Lista negra") --------------------------------------

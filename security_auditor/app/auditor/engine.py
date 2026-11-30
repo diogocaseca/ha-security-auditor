@@ -27,8 +27,8 @@ from .supervisor import SupervisorClient
 _LOGGER = logging.getLogger(__name__)
 
 _MAX_SNIPPET = 600
-KIND_DNS = "dns"  # verificação só de DNS (intervalo_dns_minutos)
-DNS_KEY = ("rede", "dns")
+# Achados da antiga verificação de DNS (até a 0.34): saem do relatório na próxima varredura parcial.
+OLD_DNS_KEY = ("rede", "dns")
 
 
 def new_scan_id(now: datetime | None = None) -> str:
@@ -61,74 +61,22 @@ class ScanEngine:
         self.scanners = scanners
         self.progress: dict[str, str] = {}
 
-    async def run_dns(self) -> ScanResult | None:
-        """Só a etapa de DNS, juntando o resultado ao relatório mais recente.
-
-        Sem relatório anterior devolve None (a primeira varredura completa já inclui o DNS).
-        """
-        base = await asyncio.to_thread(self.storage.load_latest)
-        if base is None:
-            _LOGGER.info("Verificação de DNS adiada: ainda não há relatório completo")
-            return None
-        return await self.run(dns_base=base)
-
-    async def dns_peek(self) -> list[Finding] | None:
-        """Vigia de DNS: os achados de DNS que a verificação daria agora e ainda não estão no relatório.
-
-        Não grava relatório nem histórico: só busca as consultas novas (cache local) e roda a mesma análise. None
-        = ainda não há relatório (a primeira varredura completa traz o DNS) ou o DNS não está configurado.
-        """
-        scanner = next((s for s in self.scanners if s.name == "dns" and hasattr(s, "peek")), None)
-        if scanner is None or not self.options.dns_servers:
-            return None
-        base = await asyncio.to_thread(self.storage.load_latest)
-        if base is None:
-            return None
-        workdir = Path(tempfile.mkdtemp(prefix="auditor-vigia-dns-"))
-        try:
-            ctx = ScanContext(
-                paths=self.paths, options=self.options, http=self.http, supervisor=self.supervisor,
-                storage=self.storage, masker=self.masker, workdir=workdir, scan_id="vigia-dns", progress={},
-                guard=guard_from_options(self.options),
-                ignore_entries=self.options.allowlist + tuple(self.storage.ignore_entries()),
-                profile=profile_from_options(self.options), only=frozenset({DNS_KEY}),
-            )
-            found = await scanner.peek(ctx)
-        finally:
-            shutil.rmtree(workdir, ignore_errors=True)
-        probe = ScanResult(scan_id="vigia-dns", started_at=utcnow_iso(), version=__version__, findings=found)
-        self._sanitize(probe)
-        apply_allowlist(probe.findings, self.options.allowlist + tuple(self.storage.ignore_entries()))
-        known = {f.fingerprint for f in base.findings if (f.component_type, f.component) == DNS_KEY}
-        return [f for f in probe.findings if not f.suppressed and f.fingerprint not in known]
-
-    async def run(self, changes: list[dict[str, str]] | None = None, *,
-                  dns_base: ScanResult | None = None) -> ScanResult:
+    async def run(self, changes: list[dict[str, str]] | None = None) -> ScanResult:
         """Varredura completa ou, com ``changes``, só dos componentes instalados/atualizados/removidos.
 
         ``changes``: [{"tipo", "nome", "mudanca": novo|atualizado|removido}]. A parcial junta o
         resultado ao relatório completo mais recente; sem relatório anterior, vira completa.
-        ``dns_base`` (via ``run_dns``): só o DNS, juntando o resto deste relatório.
         """
         scan_id = new_scan_id()
         result = ScanResult(scan_id=scan_id, started_at=utcnow_iso(), version=__version__)
-        base: ScanResult | None = dns_base
+        base: ScanResult | None = None
         if changes is not None:
             base = await asyncio.to_thread(self.storage.load_latest)
             if base is None:
                 _LOGGER.info("Sem relatório anterior: a varredura de instalação vira uma varredura completa")
                 changes = None
         only = None
-        replaced: str | None = None
-        scanners = self.scanners
-        if dns_base is not None:
-            result.kind = KIND_DNS
-            only = frozenset({DNS_KEY})
-            scanners = [s for s in self.scanners if s.name == "dns"]
-            # Verificações de DNS seguidas viram uma entrada só no histórico (a mais recente):
-            # assim elas não empurram as varreduras completas para fora da retenção.
-            replaced = dns_base.scan_id if dns_base.kind == KIND_DNS else None
-        elif changes is not None:
+        if changes is not None:
             result.kind = "parcial"
             result.targets = [dict(c) for c in changes]
             only = frozenset((c["tipo"], c["nome"]) for c in changes if c.get("mudanca") != "removido")
@@ -150,13 +98,11 @@ class ScanEngine:
         )
         if only is None:
             _LOGGER.info("Varredura %s iniciada (%d scanners)", scan_id, len(self.scanners))
-        elif dns_base is not None:
-            _LOGGER.info("Verificação de DNS %s iniciada", scan_id)
         else:
             _LOGGER.info("Varredura %s de instalação/atualização iniciada: %s", scan_id,
                          ", ".join(f"{c['nome']} ({c['mudanca']})" for c in changes or []))
         try:
-            for scanner in scanners:
+            for scanner in self.scanners:
                 ctx.set_progress(scanner.name)
                 try:
                     found = await scanner.scan(ctx)
@@ -169,7 +115,7 @@ class ScanEngine:
                     result.errors.append(message or scanner.name)
                     _LOGGER.exception("Scanner %s falhou", scanner.name)
             if base is not None:
-                changed = {DNS_KEY} if dns_base is not None else {(t["tipo"], t["nome"]) for t in result.targets}
+                changed = {(t["tipo"], t["nome"]) for t in result.targets} | {OLD_DNS_KEY}
                 self._carry_over(result, ctx, base, changed)
             self._finalize(result, ctx)
             result.status = "concluida"
@@ -195,7 +141,7 @@ class ScanEngine:
             self.progress.clear()
             shutil.rmtree(workdir, ignore_errors=True)
             self._sanitize(result)
-            await asyncio.to_thread(self._persist, result, replaced if result.status == "concluida" else None)
+            await asyncio.to_thread(self._persist, result)
         _LOGGER.info(
             "Varredura %s %s: %s, %d novos, %d erros",
             scan_id,
@@ -232,8 +178,8 @@ class ScanEngine:
     def _carry_over(result: ScanResult, ctx: ScanContext, base: ScanResult, changed: set[tuple[str, str]]) -> None:
         """Parcial: o resto do relatório vem da última varredura completa (achados e componentes).
 
-        Componentes em ``changed`` (que mudaram, foram removidos ou, na verificação de DNS, o
-        próprio DNS) saem da base e ficam só com o resultado novo.
+        Componentes em ``changed`` (que mudaram ou foram removidos) saem da base e ficam só com o resultado
+        novo.
         """
         for c in base.components:
             if (c.component_type, c.name) not in changed:
@@ -257,8 +203,7 @@ class ScanEngine:
         for meta in ctx.components.values():
             meta.setdefault("capacidades", [])
         provisional = summarize(result.findings, ctx.components)
-        only = (set() if result.kind == KIND_DNS else {(t["tipo"], t["nome"]) for t in result.targets}
-                if result.kind == "parcial" else None)
+        only = {(t["tipo"], t["nome"]) for t in result.targets} if result.kind == "parcial" else None
         result.findings += capability_changes(result.findings, provisional, self.storage, result.started_at,
                                               reliable=_code_analysis_ran(result), only=only)
         self._sanitize(result)
@@ -281,11 +226,9 @@ class ScanEngine:
         result.findings.sort(key=lambda f: f.first_seen or "", reverse=True)
         result.components.sort(key=lambda c: c.first_seen or "", reverse=True)
 
-    def _persist(self, result: ScanResult, replaces: str | None = None) -> None:
+    def _persist(self, result: ScanResult) -> None:
         try:
             self.storage.save_scan(result)
-            if replaces and replaces != result.scan_id:
-                self.storage.delete_scan(replaces)
             self.storage.prune(self.options.report_retention)
         except OSError:
             _LOGGER.exception("Não foi possível salvar o relatório %s", result.scan_id)

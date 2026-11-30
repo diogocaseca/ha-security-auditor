@@ -9,7 +9,6 @@ from .base import ScanContext, Scanner
 from .blocklist import BlocklistScanner
 from .code_threats import CodeThreatScanner
 from .deps import DependencyScanner
-from .dns import DnsScanner
 from .integrity import IntegrityScanner
 from .obfuscation import ObfuscationScanner
 from .repo_signals import RepoSignalsScanner
@@ -37,7 +36,5 @@ def default_scanners() -> list[Scanner]:
         AddonPermissionsScanner(),
         AddonSourceScanner(),
         TrafficScanner(),
-        # Fase 3: domínios consultados (AdGuard Home / Pi-hole)
-        DnsScanner(),
         AddonImageScanner(),  # por último: é a etapa mais demorada
     ]

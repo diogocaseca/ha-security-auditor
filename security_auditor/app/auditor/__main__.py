@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import shutil
 import signal
 from datetime import UTC, tzinfo
 from pathlib import Path
@@ -24,12 +25,11 @@ from .net import SafeHttpClient
 from .publisher import SensorPublisher
 from .resources import apply_low_priority, wants_low_priority
 from .scanners import default_scanners
-from .scanners.dns import check_servers
 from .scanners.traffic import TrafficCollector
 from .scheduler import SENSOR_REFRESH, Scheduler
 from .storage import Storage
 from .supervisor import CoreNotifier, CoreStatesPublisher, SupervisorClient
-from .watcher import DnsWatcher, InstallWatcher
+from .watcher import InstallWatcher
 from .web import create_app
 
 _LOGGER = logging.getLogger("auditor")
@@ -59,12 +59,13 @@ async def main() -> None:
         _LOGGER.info("Prioridade baixa aplicada: %s", ", ".join(applied) or "nada")
 
     # Segredos conhecidos, só em memória, para nunca aparecerem em logs/relatórios.
-    masker.add_known(os.environ.get("SUPERVISOR_TOKEN"), options.github_token, options.ai_api_key,
-                     *(s.password for s in options.dns_servers))
+    masker.add_known(os.environ.get("SUPERVISOR_TOKEN"), options.github_token, options.ai_api_key)
     loaded = masker.load_secrets_yaml(paths.config_dir / "secrets.yaml")
     _LOGGER.info("Mascaramento ativo (%d valores do secrets.yaml carregados em memória)", loaded)
 
     paths.cache_dir.mkdir(parents=True, exist_ok=True)
+    # Cache das consultas de DNS da antiga verificação de DNS (até a 0.34): não serve mais.
+    shutil.rmtree(paths.cache_dir / "dns-consultas", ignore_errors=True)
     storage = Storage(paths.db_path, paths.reports_dir)
 
     async with aiohttp.ClientSession() as internal_session, SafeHttpClient(github_token=options.github_token) as http:
@@ -103,25 +104,12 @@ async def main() -> None:
             daily_at=daily_at, tz=tz, modes=sorted(options.execution_modes),
         )
 
-        # Teste de conexão com o AdGuard/Pi-hole: na inicialização e pelo botão da interface.
-        dns_state: dict = {"configurado": bool(options.dns_servers), "testando": False, "resultados": []}
-
-        async def check_dns() -> list[dict]:
-            if not options.dns_servers:
-                return []
-            dns_state["testando"] = True
-            try:
-                dns_state["resultados"] = await check_servers(options.dns_servers, options.dns_verify_tls)
-            finally:
-                dns_state["testando"] = False
-            return dns_state["resultados"]
-
         async def on_ignored_change() -> None:
             await on_status(status_holder["status"])
 
         ai = _ai_settings(options, paths.cache_dir / "rdap")
         app = create_app(storage, scheduler, engine.progress, config_allowlist=options.allowlist,
-                         on_change=on_ignored_change, dns_state=dns_state, dns_check=check_dns,
+                         on_change=on_ignored_change,
                          blocklist_cache_dir=paths.cache_dir,
                          community_enabled=options.community_blocklist, ai=ai, config_dir=paths.config_dir)
         runner = web.AppRunner(app, access_log=None)
@@ -147,12 +135,6 @@ async def main() -> None:
                     await on_status(status_holder["status"])
 
         background = [asyncio.create_task(refresh_sensors(), name="auditor-sensores")]
-        if not options.dns_servers:
-            _LOGGER.info("Nenhum servidor DNS configurado (AdGuard/Pi-hole): etapa de DNS desativada")
-        if options.dns_servers:
-            _LOGGER.info("Testando a conexão com %d servidor(es) DNS: %s", len(options.dns_servers),
-                         ", ".join(s.label for s in options.dns_servers))
-            background.append(asyncio.create_task(check_dns(), name="auditor-teste-dns"))
         if options.watch_installs:
             watcher = InstallWatcher(
                 config_dir=paths.config_dir, storage=storage,
@@ -167,20 +149,6 @@ async def main() -> None:
             background.append(asyncio.create_task(watcher.run(), name="auditor-instalacoes"))
         else:
             _LOGGER.info("Verificação de instalações desligada (verificar_instalacoes: false)")
-        if options.dns_servers and (options.dns_interval_minutes or options.dns_watch_minutes):
-            dns_watcher = DnsWatcher(
-                storage=storage, supervisor=supervisor if supervisor.available else None,
-                notifier=CoreNotifier(internal_session),
-                run_job=lambda: scheduler.run_job(engine.run_dns),
-                is_busy=lambda: scheduler.running, min_level=options.alert_min_level,
-                # AUDITOR_DEV_DNS_SECONDS: só para desenvolvimento (intervalo em segundos).
-                interval=float(os.environ.get("AUDITOR_DEV_DNS_SECONDS") or options.dns_interval_minutes * 60),
-                peek=engine.dns_peek, peek_interval=options.dns_watch_minutes * 60,
-            )
-            background.append(asyncio.create_task(dns_watcher.run(), name="auditor-dns"))
-        elif options.dns_servers:
-            _LOGGER.info("Verificação de DNS separada e vigia desligados (intervalo_dns_minutos e "
-                         "vigia_dns_minutos: 0): o DNS roda só junto com a varredura completa")
         if supervisor.available and options.addons_scan:
             collector = TrafficCollector(storage, supervisor, options.stats_interval_minutes)
             background.append(asyncio.create_task(collector.run(), name="auditor-estatisticas"))
@@ -193,7 +161,7 @@ async def main() -> None:
 
 
 def _ai_settings(options, rdap_cache: Path | None = None) -> dict | None:
-    """Consulta à IA na aba DNS (opção ia_provedor). None = desligada ou incompleta."""
+    """Consulta à IA sobre hosts citados nos achados (opção ia_provedor). None = desligada ou incompleta."""
     if options.ai_provider not in PROVIDERS:
         _LOGGER.info("Consulta de domínios à IA desligada (ia_provedor: desligado)")
         return None

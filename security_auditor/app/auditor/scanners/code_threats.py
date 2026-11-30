@@ -2,8 +2,8 @@
 
 Usa o índice de ``code_hosts`` (todos os nomes de domínio que aparecem no código, não só os dos
 achados) e a lista de ameaças do HaGeZi (``threat_intel``), baixada do GitHub e comparada aqui
-dentro: nada da instalação sai do add-on. Um domínio da lista no código é Alto mesmo que nunca
-tenha sido consultado no DNS (pode estar esperando um gatilho).
+dentro: nada da instalação sai do add-on. Um domínio da lista no código é Alto mesmo que o componente
+ainda não o tenha usado (pode estar esperando um gatilho).
 """
 
 from __future__ import annotations
@@ -76,13 +76,13 @@ def _finding(comp: Component, host: str, entry: str, rel: str, line: int | None,
                      "phishing, comando e controle ou golpes. Pode ser um endereço antigo que mudou de dono, mas "
                      "também o servidor para onde o componente manda dados." + quoted_pt),
         recommendation=("Veja no trecho como o domínio é usado e pergunte à IA sobre ele. Sem explicação do autor, "
-                        "desative o componente e bloqueie o domínio no AdGuard/Pi-hole."),
+                        "desative o componente e bloqueie o domínio no seu DNS (AdGuard, Pi-hole ou o roteador)."),
         en=en_text(f"Domain on a threat list in the code: {host}",
                    f"The code mentions {host}, which is on HaGeZi's threat list (as {entry}): malware, phishing, "
                    "command and control or scams. It may be an old address that changed owners, but also the "
                    "server the component sends data to." + quoted_en,
                    "Check in the snippet how the domain is used and ask the AI about it. Without an explanation "
-                   "from the author, disable the component and block the domain in AdGuard/Pi-hole."),
+                   "from the author, disable the component and block the domain in your DNS (AdGuard, Pi-hole or the router)."),
         file=rel, line=line, snippet=text, source="auditor",
         extra={"fingerprint_key": host, "chave_estavel": True},
     )

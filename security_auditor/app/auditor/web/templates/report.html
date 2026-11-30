@@ -20,7 +20,7 @@
       <h1>Security Auditor</h1>
       <p class="muted small">
         {% if result %}
-          {{ _("Varredura de {data}", data=(result.finished_at | dt)) }}{% if result.kind == 'parcial' %} · {{ _("verificação de instalação/atualização") }}{% elif result.kind == 'dns' %} · {{ _("verificação de DNS") }}{% endif %}{% if not viewing_latest %} · <strong>{{ _("visualizando relatório antigo") }}</strong> · <a href="./">{{ _("ir para o mais recente") }}</a>{% endif %}
+          {{ _("Varredura de {data}", data=(result.finished_at | dt)) }}{% if result.kind == 'parcial' %} · {{ _("verificação de instalação/atualização") }}{% elif result.kind == 'dns' %} · {{ _("verificação de DNS (versão antiga)") }}{% endif %}{% if not viewing_latest %} · <strong>{{ _("visualizando relatório antigo") }}</strong> · <a href="./">{{ _("ir para o mais recente") }}</a>{% endif %}
         {% else %}
           {{ _("Nenhuma varredura concluída ainda") }}
         {% endif %}
@@ -59,10 +59,7 @@
 
 <main>
   <nav class="tabs" role="tablist" aria-label="{{ _('Seções') }}">
-    {% set dns_components = (result.components | selectattr('component_type', 'equalto', 'rede') | list) if result else [] %}
-    {% set dns_tab = (status.dns and status.dns.configurado) or dns_components %}
     <button type="button" role="tab" data-tab="inicio" aria-selected="true">{{ _("Componentes") }}</button>
-    {% if dns_tab %}<button type="button" role="tab" data-tab="dns" aria-selected="false">DNS</button>{% endif %}
     <button type="button" role="tab" data-tab="historico" aria-selected="false">{{ _("Histórico de verificações") }}</button>
     <button type="button" role="tab" data-tab="listanegra" aria-selected="false">{{ _("Lista negra") }}</button>
   </nav>
@@ -249,8 +246,8 @@
             {% if f.extra.ocorrencias %}<p class="muted small">{% if f.extra.arquivos %}{{ _("{n} arquivos deste componente não foram analisados por completo:", n=f.extra.ocorrencias) }} <code>{{ f.extra.arquivos | join(', ') }}</code>{% else %}{{ _("{n} ocorrências desta regra neste arquivo (linhas {linhas}).", n=f.extra.ocorrencias, linhas=(f.extra.linhas | join(', '))) }}{% endif %}{% if f.extra.ocorrencias > 20 %} …{% endif %}</p>{% endif %}
             {% if ai and viewing_latest %}{% set hosts = finding_hosts(f.snippet) %}{% if hosts %}
               <p class="finding-hosts small">
-                {% for h in hosts %}{% set q = dns_ai.get(h) %}
-                  <span class="finding-host"><button type="button" class="btn btn-ghost btn-sm" data-dns-ai="{{ h }}"{% if q %} data-ai-saved="1"{% endif %}>{{ _("Perguntar à IA sobre {host}", host=h) }}</button>{% if q %}<span class="badge {{ ai_badge.get(q.veredito, 'badge-muted') }}" title="{{ _('Opinião da IA ({modelo})', modelo=q.modelo) }}">{{ _("IA:") }} {{ ai_verdicts.get(q.veredito, q.veredito) }}</span>{% endif %}</span>
+                {% for h in hosts %}{% set q = ai_answers.get(h) %}
+                  <span class="finding-host"><button type="button" class="btn btn-ghost btn-sm" data-host-ai="{{ h }}"{% if q %} data-ai-saved="1"{% endif %}>{{ _("Perguntar à IA sobre {host}", host=h) }}</button>{% if q %}<span class="badge {{ ai_badge.get(q.veredito, 'badge-muted') }}" title="{{ _('Opinião da IA ({modelo})', modelo=q.modelo) }}">{{ _("IA:") }} {{ ai_verdicts.get(q.veredito, q.veredito) }}</span>{% endif %}</span>
                 {% endfor %}
               </p>
             {% endif %}{% endif %}
@@ -331,120 +328,6 @@
     {% endif %}
   {% endif %}
 
-  {# Aba "DNS" (?ver=dns): servidores, achados de DNS e domínios consultados. #}
-  {% if dns_tab %}
-  <section class="panel" id="dns-view" role="tabpanel">
-    <h2>DNS</h2>
-  {% if status.dns and status.dns.configurado %}
-    <p class="muted small dns-status" id="dns-status">{{ _("Servidores DNS:") }}
-      {% if status.dns.testando and not status.dns.resultados %}
-        <span>{{ _("testando a conexão…") }}</span>
-      {% endif %}
-      {% for r in status.dns.resultados %}
-        <span class="dns-pill {{ 'dns-ok' if r.ok else 'dns-fail' }}"
-              title="{{ r.endereco or '' }} · {{ _('verificado em {data}', data=(r.verificado_em | dt)) }}{% if r.ms is defined %} · {{ r.ms }} ms{% endif %}">
-          {{ '✓' if r.ok else '✗' }} {{ r.servidor }}{% if r.ok %}{% if r.versao %} {{ r.versao }}{% endif %}{% else %}: {{ mtext(r, 'mensagem') }}{% endif %}</span>
-      {% endfor %}
-      <button type="button" class="link" id="dns-check" {% if status.dns.testando %}disabled{% endif %}>{{ _("Testar conexão") }}</button>
-    </p>
-  {% endif %}
-    {% for c in dns_components %}
-      {% set n = c.counts.values() | sum %}
-      <p class="dns-findings">
-        {% if n %}{{ _("Achados de DNS: {n}", n=n) }}
-          <button type="button" class="btn btn-ghost btn-sm" data-filter-component="{{ c.name }}">{{ _("Ver achados") }}</button>
-        {% else %}{{ _("Nenhum achado de DNS nesta varredura.") }}{% endif %}
-      </p>
-    {% endfor %}
-    {% set has_domains = dns_components | selectattr('metadata.dominios') | list | length > 0 %}
-    {% for c in dns_components if c.metadata.dominios %}
-      <div class="dns-domains">
-        <div class="panel-head">
-          <div>
-            <h3>{{ mtext(c.metadata, 'nome') or _('Domínios consultados') }}</h3>
-            <span class="muted small">{{ mtext(c.metadata, 'trafego') }}</span>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn btn-ghost btn-sm dns-ignore-add">{{ _("Ignorar domínio…") }}</button>
-            <button type="button" class="btn btn-primary btn-sm dns-ignore-selected" hidden></button>
-            <button type="button" class="btn btn-ghost btn-sm dns-ignore-all">{{ _("Ignorar todos…") }}</button>
-            {% if ai %}<button type="button" class="btn btn-ghost btn-sm dns-ai-all" data-provider="{{ ai.label }}">{{ _("Perguntar à IA sobre todos…") }}</button>{% endif %}
-          </div>
-        </div>
-        <p class="notice notice-warn">{{ mtext(c.metadata, 'aviso') }}</p>
-        <p class="muted small">{{ _("Clientes considerados: {clientes}.", clientes=(c.metadata.clientes | join(', '))) }}
-          {% if c.metadata.dominios_total > c.metadata.dominios | length %}{{ _("Mostrando os {n} mais recentes de {total}.", n=(c.metadata.dominios | length), total=c.metadata.dominios_total) }}{% endif %}</p>
-        {# Marcada: mostra a lista de domínios ignorados no lugar da tabela de domínios consultados. #}
-        <div class="table-tools">
-          <label class="small"><input type="checkbox" id="dns-show-ignored"> {{ _("Mostrar domínios ignorados ({n})", n=(dns_ignored | length)) }}</label>
-          <span class="dns-main-table"><input type="search" class="table-search" data-table-search="dns-domains" maxlength="200" placeholder="{{ _('Filtrar…') }}" aria-label="{{ _('Filtrar a tabela') }}"></span>
-        </div>
-        <div class="table-wrap dns-main-table">
-          <table>
-            {% set multi = (c.metadata.servidores or []) | length > 1 %}
-            <thead><tr><th class="col-select"><input type="checkbox" class="dns-select-all" aria-label="{{ _('Selecionar todos os domínios visíveis') }}"></th><th>{{ _("Domínio") }}</th>{% if multi %}<th>{{ _("Servidor") }}</th>{% endif %}<th class="num">{{ _("Consultas") }}</th><th class="num">{{ _("Bloqueadas") }}</th><th>{{ _("Descoberto em") }}</th><th>{{ _("Última") }}</th><th></th></tr></thead>
-            <tbody data-search-body="dns-domains">
-              {% for d in c.metadata.dominios %}
-                {% set ign = dns_is_ignored(d.dominio) %}
-                <tr{% if ign %} class="dns-ignored-row" hidden{% endif %}>
-                  <td class="col-select">{% if not ign %}<input type="checkbox" class="dns-select" value="{{ d.dominio }}" aria-label="{{ _('Selecionar {dominio}', dominio=d.dominio) }}">{% endif %}</td>
-                  <td><code>{{ d.dominio }}</code>{% if d.novo %} <span class="badge badge-new">{{ _("Novo") }}</span>{% endif %}
-                    {% set q = dns_ai.get(d.dominio) %}{% if q %} <span class="badge {{ ai_badge.get(q.veredito, 'badge-muted') }}" title="{{ _('Opinião da IA ({modelo})', modelo=q.modelo) }}">{{ _("IA:") }} {{ ai_verdicts.get(q.veredito, q.veredito) }}</span>{% endif %}
-                    {% if d.ameaca %} <span class="badge sev-critical" title="{{ _('Na lista de ameaças do HaGeZi como {entrada}', entrada=d.ameaca) }}">{{ _("Lista de ameaças") }}</span>{% endif %}
-                    {% if d.dns_cifrado %} <span class="badge sev-medium" title="{{ _('Servidor de DNS cifrado: quem usa resolve nomes por fora do seu filtro') }}">{{ _("DNS cifrado") }}</span>{% endif %}
-                    {% if d.citado_em %}<div class="comp-meta">{{ _("Citado no código de:") }} {{ d.citado_em | join(", ") }}</div>{% endif %}
-                    {% if d.depois_de %}<div class="comp-meta">{{ _("Primeira consulta logo depois de:") }} {{ d.depois_de.nome }} ({{ {'novo': _('novo'), 'atualizado': _('atualizado')}.get(d.depois_de.mudanca, d.depois_de.mudanca) }})</div>{% endif %}</td>
-                  {% if multi %}<td>{{ _('ambos') if (d.servidores or []) | length > 1 else (d.servidores or ['—']) | first }}</td>{% endif %}
-                  <td class="num">{{ d.consultas }}</td>
-                  <td class="num">{{ d.bloqueadas or '' }}</td>
-                  <td>{{ d.descoberto | dt }}</td>
-                  <td>{{ d.ultima | dt }}</td>
-                  <td class="dns-actions">{% if ai %}<button type="button" class="btn btn-ghost btn-sm" data-dns-ai="{{ d.dominio }}"{% if dns_ai.get(d.dominio) %} data-ai-saved="1"{% endif %}>{{ _("Perguntar à IA") }}</button>{% endif %}{% if not ign %}<button type="button" class="btn btn-ghost btn-sm" data-dns-ignore="{{ d.dominio }}">{{ _("Ignorar…") }}</button>{% endif %}</td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    {% endfor %}
-    {# Com a tabela de domínios, esta lista só aparece com "Mostrar domínios ignorados" marcado. #}
-    <div class="dns-ignored" id="dns-ignored"{% if has_domains %} hidden{% endif %}>
-      <div class="panel-head">
-        <h3>{{ _("Domínios ignorados") }} <span class="muted">({{ dns_ignored | length }})</span></h3>
-        <div class="actions">
-          {% if dns_ignored %}<input type="search" class="table-search" data-table-search="dns-ignored" maxlength="200" placeholder="{{ _('Filtrar…') }}" aria-label="{{ _('Filtrar a tabela') }}">{% endif %}
-          {% if not has_domains %}<button type="button" class="btn btn-ghost btn-sm dns-ignore-add">{{ _("Ignorar domínio…") }}</button>{% endif %}
-        </div>
-      </div>
-      <p class="muted small">{{ _h("Domínios que você reconhece saem dos achados de DNS (aleatórios, bloqueados, novos e suspeitos) a partir da <strong>próxima varredura</strong> e não aparecem na tabela de domínios consultados.") }}</p>
-      {% if not dns_ignored %}<p class="muted">{{ _("Nenhum domínio ignorado.") }}</p>{% endif %}
-      {% if dns_ignored %}
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>{{ _("Domínio") }}</th><th>{{ _("Motivo") }}</th><th>{{ _("Incluído em") }}</th><th></th></tr></thead>
-            <tbody data-search-body="dns-ignored">
-              {% for e in dns_ignored %}
-                <tr>
-                  <td><code>{{ e.pattern }}</code></td>
-                  <td class="wrap reason-cell" data-reason="{{ e.reason }}"><span class="reason-text">{{ e.reason or '—' }}</span></td>
-                  <td>{{ e.created_at | dt }}</td>
-                  <td class="row-actions">
-                    <button type="button" class="btn btn-ghost btn-sm" data-edit-reason="{{ e.id }}" data-edit-url="api/dns/ignorados/">{{ _("Editar") }}</button>
-                    <button type="button" class="btn btn-ghost btn-sm" data-dns-unignore="{{ e.id }}">{{ _("Remover") }}</button>
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      {% endif %}
-    </div>
-    {% if not dns_components %}
-      <p class="muted">{{ _("Os domínios consultados aparecem aqui depois da próxima varredura.") }}</p>
-    {% endif %}
-  </section>
-  {% endif %}
-
   {# Aba "Lista negra" (?ver=listanegra): lista comunitária e lista pessoal. #}
   {% set bl_niveis = {'critica': ('critical', _('Crítica')), 'alta': ('high', _('Alta')), 'media': ('medium', _('Média')), 'aviso': ('low', _('Aviso'))} %}
   {% set bl_categorias = {'malicioso': _('Malicioso'), 'comprometido': _('Comprometido'), 'vulneravel': _('Vulnerável'), 'abandonado': _('Abandonado'), 'telemetria': _('Telemetria'), 'removido': _('Removido de loja'), 'incompativel': _('Incompatível')} %}
@@ -517,7 +400,7 @@
               <tr{% if result and h.scan_id == result.scan_id %} class="current"{% endif %}>
                 <td><a href="./?scan={{ h.scan_id }}">{{ h.finished_at | dt }}</a>
                   {% if h.kind == 'parcial' %}<div class="comp-meta">{{ _("Instalação/atualização:") }}
-                    {% for t in h.targets %}{{ t.nome }} ({{ {'novo': _('novo'), 'atualizado': _('atualizado'), 'removido': _('removido')}.get(t.mudanca, t.mudanca) }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% elif h.kind == 'dns' %}<div class="comp-meta">{{ _("Verificação de DNS (só a parte de DNS foi atualizada)") }}</div>{% endif %}</td>
+                    {% for t in h.targets %}{{ t.nome }} ({{ {'novo': _('novo'), 'atualizado': _('atualizado'), 'removido': _('removido')}.get(t.mudanca, t.mudanca) }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% elif h.kind == 'dns' %}<div class="comp-meta">{{ _("Verificação de DNS (versão antiga)") }}</div>{% endif %}</td>
                 <td>{{ {'concluida': _('Concluída'), 'falhou': _('Falhou'), 'cancelada': _('Cancelada'), 'em_andamento': _('Em andamento')}.get(h.status, h.status) }}</td>
                 <td class="num">{{ duration(h.started_at, h.finished_at) }}</td>
                 {% for sev in severities %}<td class="num">{{ h.counts.get(sev.key, 0) or '' }}</td>{% endfor %}
@@ -616,41 +499,26 @@
   </form>
 </dialog>
 
-<dialog id="dns-ignore-dialog" aria-labelledby="dns-ignore-title">
-  <form method="dialog" id="dns-ignore-form">
-    <h2 id="dns-ignore-title">{{ _("Ignorar domínio") }}</h2>
-    <p class="muted small" id="dns-ignore-many" hidden></p>
-    <p class="notice notice-warn small" id="dns-ignore-many-warn" hidden>{{ _("Domínios ignorados deixam de gerar achados, inclusive de mineração e exfiltração. Confira a lista antes de confirmar.") }}</p>
-    <label id="dns-ignore-one">{{ _("Domínio") }} <input type="text" name="domain" maxlength="253" required placeholder="{{ _('ex.: api.exemplo.com ou *.exemplo.com') }}"></label>
-    <p class="muted small" id="dns-ignore-hint">{{ _("*.exemplo.com vale para exemplo.com e todos os subdomínios.") }}</p>
-    <label>{{ _("Motivo") }} <input type="text" name="reason" maxlength="500" placeholder="{{ _('Por que isto pode ser ignorado?') }}" required></label>
-    <p class="error small" id="dns-ignore-error" hidden></p>
-    <div class="dialog-actions">
-      <button type="button" class="btn btn-ghost" id="dns-ignore-cancel">{{ _("Cancelar") }}</button>
-      <button type="submit" class="btn btn-primary" id="dns-ignore-submit">{{ _("Ignorar") }}</button>
-    </div>
-  </form>
-</dialog>
 {% if ai %}
-<dialog id="dns-ai-dialog" aria-labelledby="dns-ai-title" data-provider="{{ ai.label }}">
+<dialog id="host-ai-dialog" aria-labelledby="host-ai-title" data-provider="{{ ai.label }}">
   <div class="dialog-body">
-    <h2 id="dns-ai-title">{{ _("Opinião da IA") }}</h2>
-    <p><code id="dns-ai-domain"></code></p>
-    <p class="muted small" id="dns-ai-status" hidden></p>
-    <div id="dns-ai-result" hidden>
-      <p><span class="badge" id="dns-ai-verdict"></span></p>
-      <p id="dns-ai-explanation"></p>
-      <div id="dns-ai-facts-box" hidden>
+    <h2 id="host-ai-title">{{ _("Opinião da IA") }}</h2>
+    <p><code id="host-ai-domain"></code></p>
+    <p class="muted small" id="host-ai-status" hidden></p>
+    <div id="host-ai-result" hidden>
+      <p><span class="badge" id="host-ai-verdict"></span></p>
+      <p id="host-ai-explanation"></p>
+      <div id="host-ai-facts-box" hidden>
         <p class="muted small">{{ _("Dados públicos consultados (DNS e registro):") }}</p>
-        <ul class="small" id="dns-ai-facts"></ul>
+        <ul class="small" id="host-ai-facts"></ul>
       </div>
-      <p class="muted small" id="dns-ai-meta"></p>
+      <p class="muted small" id="host-ai-meta"></p>
     </div>
-    <p class="error small" id="dns-ai-error" hidden></p>
+    <p class="error small" id="host-ai-error" hidden></p>
     <p class="notice small">{{ _("Só o host (nome do domínio ou IP) é enviado ao {provedor}, e só quando você pede, junto com os dados públicos dele: registros DNS (consultados pelo DNS da sua casa) e o registro do domínio ou do IP (RDAP, consultado no servidor oficial indicado pela IANA). A resposta é a opinião de um modelo de linguagem: pode errar e não substitui a sua verificação.", provedor=ai.label) }}</p>
     <div class="dialog-actions">
-      <button type="button" class="btn btn-ghost" id="dns-ai-again">{{ _("Perguntar de novo") }}</button>
-      <button type="button" class="btn btn-primary" id="dns-ai-close">{{ _("Fechar") }}</button>
+      <button type="button" class="btn btn-ghost" id="host-ai-again">{{ _("Perguntar de novo") }}</button>
+      <button type="button" class="btn btn-primary" id="host-ai-close">{{ _("Fechar") }}</button>
     </div>
   </div>
 </dialog>

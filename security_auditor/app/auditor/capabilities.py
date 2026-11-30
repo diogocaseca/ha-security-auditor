@@ -194,7 +194,7 @@ def capability_changes(findings: list[Finding], components: list[Any], storage: 
     perfil "vazio" da varredura com falha virava a base, e na atualização seguinte tudo parecia capacidade nova.
     Alertas já pendentes da mesma versão continuam aparecendo.
 
-    ``only``: componentes analisados de novo nesta varredura (parcial: os que mudaram; DNS: nenhum). Os outros
+    ``only``: componentes analisados de novo nesta varredura (parcial: os que mudaram). Os outros
     vieram da varredura anterior e não atualizam o perfil.
     """
     prof = profile(findings)

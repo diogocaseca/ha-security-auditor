@@ -48,12 +48,6 @@ CREATE TABLE IF NOT EXISTS addon_stats (
     PRIMARY KEY (slug, ts)
 );
 CREATE INDEX IF NOT EXISTS idx_addon_stats_slug_ts ON addon_stats (slug, ts);
-CREATE TABLE IF NOT EXISTS dns_domains (
-    domain     TEXT PRIMARY KEY,
-    first_seen TEXT,
-    last_seen  TEXT,
-    queries    INTEGER NOT NULL DEFAULT 0
-);
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -76,13 +70,6 @@ CREATE TABLE IF NOT EXISTS ignored (
     created_at  TEXT NOT NULL,
     skip        INTEGER NOT NULL DEFAULT 0,
     fingerprints TEXT
-);
--- Domínios que o usuário marcou como conhecidos: saem dos achados de DNS.
-CREATE TABLE IF NOT EXISTS dns_ignored (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    pattern    TEXT NOT NULL UNIQUE,
-    reason     TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
 );
 -- Componentes excluídos da tabela ("Excluir…"): saem da análise até mudarem (reinstalação ou
 -- atualização) ou sumirem do disco. "fingerprint" é a foto dos arquivos (ou a versão do add-on).
@@ -118,7 +105,7 @@ CREATE TABLE IF NOT EXISTS tag_refs (
     first_seen TEXT NOT NULL,
     PRIMARY KEY (repo, tag)
 );
--- Última resposta da IA (opção ia_provedor) para cada domínio consultado na aba DNS.
+-- Última resposta da IA (opção ia_provedor) para cada host citado nos achados (nome da tabela vem da antiga aba DNS).
 CREATE TABLE IF NOT EXISTS dns_ai (
     domain      TEXT PRIMARY KEY,
     provider    TEXT NOT NULL,
@@ -188,6 +175,9 @@ class Storage:
                         conn.execute("UPDATE ignored SET skip = 1 WHERE id = ?", (r["id"],))
                 conn.execute("INSERT INTO settings (key, value) VALUES ('migracao_ignorar_componente', '1')")
             # Migração (0.17.0): varreduras parciais, feitas ao instalar ou atualizar um componente.
+            # Migração (0.35.0): a verificação de DNS saiu; as tabelas dela não servem mais.
+            conn.execute("DROP TABLE IF EXISTS dns_domains")
+            conn.execute("DROP TABLE IF EXISTS dns_ignored")
             # Migração (0.31.0): dados públicos (DNS e RDAP) mostrados junto da resposta da IA.
             if "facts_json" not in {r["name"] for r in conn.execute("PRAGMA table_info(dns_ai)")}:
                 conn.execute("ALTER TABLE dns_ai ADD COLUMN facts_json TEXT NOT NULL DEFAULT '[]'")
@@ -404,7 +394,7 @@ class Storage:
             return None
 
     def load_since_last_full(self) -> list[ScanResult]:
-        """A última varredura completa concluída e todas as verificações feitas depois dela (parciais, DNS,
+        """A última varredura completa concluída e todas as verificações feitas depois dela (parciais,
         canceladas ou com erro), da mais nova para a mais antiga. Sem varredura completa, todas as guardadas."""
         with self._conn() as conn:
             row = conn.execute(
@@ -429,7 +419,7 @@ class Storage:
         return path if path.is_file() else None
 
     def delete_scan(self, scan_id: str) -> None:
-        """Remove um relatório (usado quando uma verificação de DNS substitui a anterior)."""
+        """Remove um relatório."""
         path = self._report_path(scan_id)
         with self._conn() as conn:
             conn.execute("DELETE FROM scans WHERE scan_id = ?", (scan_id,))
@@ -437,7 +427,7 @@ class Storage:
 
     def prune(self, keep: int) -> int:
         """Mantém só os ``keep`` relatórios mais recentes, e sempre a última varredura completa concluída (as
-        parciais e as de DNS se baseiam nela, e a exportação começa nela)."""
+        parciais se baseiam nela, e a exportação começa nela)."""
         with self._conn() as conn:
             full = conn.execute(
                 "SELECT scan_id FROM scans WHERE kind = 'completa' AND status = 'concluida' "
@@ -507,12 +497,6 @@ class Storage:
             conn.execute("UPDATE traffic_events SET reported_scan = ? WHERE reported_scan IS NULL", (scan_id,))
         return [dict(r) for r in rows]
 
-    # --- Domínios DNS (Fase 3) ------------------------------------------------
-
-    def known_dns_domains(self) -> set[str]:
-        with self._conn() as conn:
-            return {r["domain"] for r in conn.execute("SELECT domain FROM dns_domains").fetchall()}
-
     def github_cache(self, key: str) -> tuple[dict[str, Any], float] | None:
         with self._conn() as conn:
             r = conn.execute("SELECT data, checked_at FROM github_cache WHERE key = ?", (key,)).fetchone()
@@ -561,7 +545,7 @@ class Storage:
             return conn.execute("DELETE FROM excluded WHERE type = ? AND name = ?",
                                 (component_type, name)).rowcount > 0
 
-    def dns_ai(self, domain: str | None = None) -> dict[str, dict[str, str]]:
+    def ai_answers(self, domain: str | None = None) -> dict[str, dict[str, str]]:
         """Respostas guardadas da IA: domínio -> {veredito, explicacao, provedor, modelo, idioma, data}."""
         with self._conn() as conn:
             rows = (conn.execute("SELECT * FROM dns_ai WHERE domain = ?", (domain,)) if domain
@@ -570,50 +554,12 @@ class Storage:
                               "modelo": r["model"], "idioma": r["lang"], "data": r["created_at"],
                               "fatos": _json_list(r["facts_json"])} for r in rows}
 
-    def save_dns_ai(self, domain: str, answer: dict[str, str], lang: str, created_at: str) -> None:
+    def save_ai_answer(self, domain: str, answer: dict[str, str], lang: str, created_at: str) -> None:
         with self._conn() as conn:
             conn.execute("INSERT OR REPLACE INTO dns_ai (domain, provider, model, verdict, explanation, lang, "
                          "created_at, facts_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                          (domain, answer["provedor"], answer["modelo"], answer["veredito"], answer["explicacao"],
                           lang, created_at, json.dumps([str(x) for x in answer.get("fatos") or []])))
-
-    def dns_first_seen(self) -> dict[str, str | None]:
-        """Domínios já vistos e a data da primeira consulta de cada um."""
-        with self._conn() as conn:
-            return {r["domain"]: r["first_seen"] for r in conn.execute("SELECT domain, first_seen FROM dns_domains")}
-
-    # --- Domínios ignorados (aba DNS) ---------------------------------------
-
-    def list_dns_ignored(self) -> list[dict[str, Any]]:
-        with self._conn() as conn:
-            return [dict(r) for r in conn.execute("SELECT * FROM dns_ignored ORDER BY id DESC")]
-
-    def dns_ignored_patterns(self) -> list[str]:
-        return [r["pattern"] for r in self.list_dns_ignored()]
-
-    def add_dns_ignored(self, pattern: str, reason: str, created_at: str) -> int | None:
-        """Inclui o padrão; None se ele já estiver na lista."""
-        with self._conn() as conn:
-            cur = conn.execute("INSERT OR IGNORE INTO dns_ignored (pattern, reason, created_at) VALUES (?, ?, ?)",
-                               (pattern, reason, created_at))
-            return int(cur.lastrowid) if cur.rowcount else None
-
-    def update_dns_ignored_reason(self, entry_id: int, reason: str) -> bool:
-        with self._conn() as conn:
-            return conn.execute("UPDATE dns_ignored SET reason = ? WHERE id = ?", (reason, entry_id)).rowcount > 0
-
-    def remove_dns_ignored(self, entry_id: int) -> bool:
-        with self._conn() as conn:
-            return conn.execute("DELETE FROM dns_ignored WHERE id = ?", (entry_id,)).rowcount > 0
-
-    def upsert_dns_domains(self, rows: list[tuple[str, str | None, str | None, int]]) -> None:
-        with self._conn() as conn:
-            conn.executemany(
-                "INSERT INTO dns_domains (domain, first_seen, last_seen, queries) VALUES (?, ?, ?, ?)"
-                " ON CONFLICT(domain) DO UPDATE SET last_seen = excluded.last_seen,"
-                " queries = dns_domains.queries + excluded.queries",
-                rows,
-            )
 
     def addon_stats_history(self, slug: str, limit: int = 500) -> list[dict[str, Any]]:
         with self._conn() as conn:

@@ -217,9 +217,9 @@ async def test_facts_go_to_the_ai_as_data(monkeypatch):
 
 def test_facts_are_saved_with_the_answer(tmp_path):
     storage = Storage(tmp_path / "db.sqlite", tmp_path / "reports")
-    storage.save_dns_ai("x.com", {"provedor": "claude", "modelo": "m", "veredito": "suspeito", "explicacao": "e",
+    storage.save_ai_answer("x.com", {"provedor": "claude", "modelo": "m", "veredito": "suspeito", "explicacao": "e",
                                   "fatos": ["Registrado em 2026-11-19 (há 3 dias)"]}, "pt", "2026-11-22")
-    assert storage.dns_ai()["x.com"]["fatos"] == ["Registrado em 2026-11-19 (há 3 dias)"]
-    storage.save_dns_ai("y.com", {"provedor": "claude", "modelo": "m", "veredito": "suspeito", "explicacao": "e"},
+    assert storage.ai_answers()["x.com"]["fatos"] == ["Registrado em 2026-11-19 (há 3 dias)"]
+    storage.save_ai_answer("y.com", {"provedor": "claude", "modelo": "m", "veredito": "suspeito", "explicacao": "e"},
                         "pt", "2026-11-22")
-    assert storage.dns_ai()["y.com"]["fatos"] == []
+    assert storage.ai_answers()["y.com"]["fatos"] == []

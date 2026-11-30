@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from auditor.models import ComponentSummary, ScanResult, Severity
+from auditor.models import ScanResult, Severity
 from auditor.report import render_html
 from auditor.scoring import summarize
 
@@ -45,12 +45,6 @@ def _result() -> ScanResult:
     ]
     comps = summarize(findings, {("integracao", "tuya_local"): {}, ("integracao", "luzes_sala"): {},
                                  ("integracao", "clima_limpa"): {}})
-    domains = ["api.fabricante.com", "pool.supportxmr.com", "k8f2j9x7q1m4z6v3b5n0p2r8t4.example.org",
-               "ads.rastreador.com", "ja.ignorado.com"]
-    comps.append(ComponentSummary(name="dns", component_type="rede", metadata={
-        "dominios": [{"dominio": d, "consultas": 1, "bloqueadas": 0, "novo": False, "servidores": ["AdGuard"],
-                      "descoberto": "2026-11-18T10:00:00+00:00", "ultima": None} for d in domains],
-        "dominios_total": len(domains), "clientes": ["192.168.1.10"], "servidores": ["AdGuard"]}))
     return ScanResult(scan_id="20261118T100000000000Z", started_at="2026-11-18T10:00:00+00:00",
                       finished_at="2026-11-18T10:01:00+00:00", status="concluida", findings=findings, components=comps)
 
@@ -62,11 +56,10 @@ def _page(result: ScanResult) -> str:
                {"id": 2, "component": "*", "rule": "auditor.integridade.*", "path": None, "fingerprint": None,
                 "severities": [], "title": None, "reason": "sem repositório", "created_at": "2026-11-18T10:00:00+00:00",
                 "skip": False, "fingerprints": []}]
-    dns_ignored = [{"id": 5, "pattern": "ja.ignorado.com", "reason": "conhecido", "created_at": "2026-11-18"}]
-    return render_html(result, status={"dns": {"configurado": True, "testando": False, "resultados": []}},
-                       history=[], csrf_token="tok", lang="pt", ignored=ignored, dns_ignored=dns_ignored,
+    return render_html(result, status={},
+                       history=[], csrf_token="tok", lang="pt", ignored=ignored,
                        ai={"label": "Claude", "modelo": "claude-opus-5-5"},
-                       dns_ai={"pool.supportxmr.com": {"veredito": "malicioso", "explicacao": "x", "provedor": "claude",
+                       ai_answers={"pool.supportxmr.com": {"veredito": "malicioso", "explicacao": "x", "provedor": "claude",
                                                        "modelo": "claude-opus-5-5", "idioma": "pt", "data": "2026-11-18"}})
 
 

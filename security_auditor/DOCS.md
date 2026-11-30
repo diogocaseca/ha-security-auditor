@@ -60,8 +60,7 @@ appears: running tools are stopped and what was already analysed is saved in the
 - **Traffic spike** detection only starts after about 1 hour of collection (12 samples with the
   default 5-minute interval).
 
-The page has the tabs **Components**, **DNS** (when AdGuard Home or Pi-hole is configured),
-**Scan history** and **Blocklist**. In the report you find:
+The page has the tabs **Components**, **Scan history** and **Blocklist**. In the report you find:
 
 - cards with the total per severity: click one or more to filter the components table (only
   components with findings at the chosen levels remain); click again to clear;
@@ -83,7 +82,7 @@ The page has the tabs **Components**, **DNS** (when AdGuard Home or Pi-hole is c
 - the **Scan history** tab, with status, duration and totals of each scan, 10 per page (click the
   date to open that report). The last `report_retention` scans are kept (default 10, up to 100);
 - the **Export JSON** button, which downloads in a single file the last full scan and every check run after
-  it until the export (partial, DNS, cancelled or failed ones), newest first. The last full scan is never
+  it until the export (partial, cancelled or failed ones), newest first. The last full scan is never
   removed by the history cleanup;
 - the **System / Light / Dark** theme selector;
 - the **EN | PT** language selector (English is the default). The choice is stored in the add-on
@@ -113,7 +112,7 @@ too. When Bandit and Semgrep flag the same line, only one finding is kept.
 | `auditor.py.destino-suspeito` | webhooks, pastebins, tunnels, Discord and Telegram bots | High |
 | `auditor.py.acesso-secrets-yaml` | direct read of `secrets.yaml` | High |
 | `auditor.py.compara-secrets-yaml` | name compared with `secrets.yaml` (almost always to skip the file) | Low |
-| `auditor.codigo.dominio-em-lista-de-ameacas` | domain mentioned in the code (integrations and cards) that is on HaGeZi's threat list, even if never queried. Only names in a URL or alone between quotes count, not calls like `console.info(` | High (in a URL); Medium (only between quotes) |
+| `auditor.codigo.dominio-em-lista-de-ameacas` | domain mentioned in the code (integrations and cards) that is on HaGeZi's threat list (*Threat Intelligence Feeds*, medium version, downloaded from GitHub every 12 hours and compared in here), even if the component has not used it yet. Only names in a URL or alone between quotes count, not calls like `console.info(` | High (in a URL); Medium (only between quotes) |
 | `auditor.py.acesso-storage` | other uses of `.storage` (usually the integration's own data file) | Low |
 | `auditor.py.execucao-de-comandos` | `subprocess`, `os.system`, `os.exec*` | Medium |
 | `auditor.py.carregamento-dinamico-de-modulo` | modules loaded from arbitrary paths | Medium |
@@ -257,110 +256,20 @@ become separate High findings. Locally built add-ons have no image in a registry
 the add-on's own average + 4 standard deviations over the last 7 days, 3× the average and 50 KiB/s.
 Spikes show up once, on the next scan (Medium; High if ≥ 20× the average and ≥ 1 MiB/s).
 
-### DNS (optional, AdGuard Home and/or Pi-hole v6)
+### Ask the AI (optional)
 
-With `adguard_url` and/or `pihole_url` set, the auditor reads from your DNS servers the queries made
-by the HA host in the last 24 hours and shows everything in the **DNS** tab: the servers' status,
-the DNS findings (**View findings** button) and the table of queried domains. DNS does not show up
-in the components table.
-
-**With both configured** (for example, one as primary DNS and the other as secondary), the queries
-from both are added up and analysed together, and the table gets a **Server** column (AdGuard
-Home, Pi-hole or both). If one of them is down or rejects the password, the other is still used and
-the report says which one was left out. If HA sends the same query to both, it is counted twice; if
-one forwards to the other (AdGuard → Pi-hole), the second only sees the first as the client and
-those queries are not counted again.
-
-> **It is not possible to tell which add-on or integration made each query.** DNS for every add-on
-> and integration goes through the Supervisor DNS, which forwards to your server; for
-> AdGuard/Pi-hole, everything comes from the same client. The report repeats this notice on every
-> finding.
-
-To make up for it, the auditor points out the **likely owner** when it can:
-
-- **mentioned in the code of…:** the domain (or its parent domain) appears in the code of an
-  integration or card. The index of domain names in the code is kept and only rebuilt for the
-  components that changed (the first time may take a few more seconds). Code of HA itself and of
-  add-ons is not included;
-- **first queried right after…:** the domain showed up for the first time up to an hour after a
-  component was installed or updated (from the install scans).
-
-This shows in the findings and in the domain table.
-
-| Situation | Severity |
-|---|---|
-| Exfiltration services, tunnels and pastebins (`webhook.site`, `ngrok`, `pastebin`...) | High |
-| Cryptocurrency mining pools | High |
-| Domain on **HaGeZi's threat list** (malware, phishing, C2, scams) | High (Medium if your filter blocked every query) |
-| Query to an **encrypted DNS server** (DoH/DoT: `dns.google`, `cloudflare-dns.com`...), which bypasses AdGuard/Pi-hole | Medium |
-| **Many different names** (50+ in 24 h) or **many TXT queries** (20+) under the same domain: DNS tunnel pattern | Medium with long names or TXT; Low otherwise |
-| **New** domain (last 7 days), mentioned by no component, queried at a **regular pace** ("heartbeat") | Low |
-| Random-looking domains (except known CDNs and Nabu Casa) | Low |
-| Domains blocked by your filter | Low |
-| New domains since the previous scan | Info |
-
-The threat and encrypted DNS lists are HaGeZi's (*Threat Intelligence Feeds*, medium version, and
-*Encrypted DNS Bypass*), **downloaded** from GitHub every 12 hours and compared in here: no domain
-of your home is sent. Without the encrypted DNS list, a short built-in list is used. The regular
-pace is a weak signal: DNS caching makes any periodic query regular, including those of HA's
-official integrations (which are not in the code index).
-
-With **Ignore all…** (next to the table title) every domain in the table that is not ignored yet
-goes to the list at once, with a single reason. Check the list first: ignored domains no longer
-create findings, including mining and exfiltration ones. To ignore only some of them, tick their
-boxes (the box in the header ticks every visible row) and use **Ignore selected (n)…**.
-
-The domain table shows the **most recently discovered domains first** (date of the first query the
-auditor saw), with the most queried as tie-breaker, up to 150 domains.
-
-**Ignored domains.** Domains you recognise (a CDN, your cloud provider) can be ignored: click
-**Ignore…** on the domain's row, or **Ignore domain…** at the top of the table, and write the
-reason. Use `*.example.com` to cover `example.com` and all its subdomains (`*` and `?` are
-wildcards; wildcards alone are not accepted). Ignored domains are left out of the DNS findings
-(random, blocked, new and suspicious) **from the next scan on** and no longer show in the queried
-domains table. Tick **Show ignored domains** to swap that table for the list of ignored domains,
-where the reason can be edited and items removed; untick it to go back. The list is stored in the
-add-on. It is separate from the [ignore list](#ignore-list-and-allowlist), because one DNS finding
-groups many domains.
-
-On start, the add-on **tests the connection** to each configured server (login and version read)
-and shows the result in the **DNS** tab and in the log:
-
-```
-INFO  DNS AdGuard Home (192.168.1.2:3000): conexão OK, versão v0.107.57 (35 ms)
-WARNING DNS Pi-hole (192.168.1.3): falha na conexão: o Pi-hole recusou a senha (...) (120 ms)
-```
-
-Use **Test connection** in the **DNS** tab to run the test again after fixing something (a new
-configuration only applies after restarting the add-on). The add-on log is in Portuguese.
-
-**DNS check between full scans.** Every `intervalo_dns_minutos` (default 120) the auditor reads
-the DNS servers' log again and updates **only the DNS part** of the report (findings and domain
-table), without scanning the components again; it takes a few seconds. It shows in the history as
-"DNS check"; consecutive DNS checks are merged into a single entry (the latest), so they do not push
-full scans out of `report_retention`. When a **new** DNS finding reaches `aviso_nivel_minimo`, the
-auditor creates a notification in HA (`security_auditor_rede_dns`) and fires the
-`security_auditor_alerta` event with `componente: dns` and `mudanca: verificacao_dns`. Ignored
-domains do not alert. With `0`, DNS only runs together with the full scan.
-
-**DNS watch.** Every `vigia_dns_minutos` (default 5) the auditor asks AdGuard/Pi-hole **only for the
-queries made since the previous round** and runs the same analysis as the DNS check over the last
-24 h, **without saving a report**. If a new finding that would alert shows up (`aviso_nivel_minimo`),
-such as a domain on a threat list, a tunnel or mining, it runs the DNS check right away, so the alert
-arrives within minutes instead of at the next `intervalo_dns_minutos`. The last 24 h of queries are
-kept in a local cache (`/data`, one file per hour, append only), so neither the watch nor the check
-downloads the whole window again. Nothing leaves the installation. With `0`, the watch is off.
-
-**Ask the AI (optional).** With `ia_provedor` set to `gemini` or `claude` and `ia_chave_api`
-filled in, every row of the domain table gets an **Ask the AI** button. The auditor asks the chosen
-model whether the domain is known to be malicious, suspicious or probably safe, and shows the
-verdict with a short explanation. It is the only feature that sends something out of the add-on,
-so it follows strict rules:
+With `ia_provedor` set to `gemini` or `claude` and `ia_chave_api` filled in, findings whose code
+snippet has a URL or an IP get an **Ask the AI about <host>** button, one per host (up to 5). The
+auditor asks the chosen model whether the host is known to be malicious, suspicious or probably
+safe, and shows the verdict with a short explanation. It is the only feature that sends something
+out of the add-on, so it follows strict rules:
 
 - it is **off by default** and only runs when you click the button;
 - it sends **only the host** (a domain name or an IP; no counts, components, paths, tokens or
-  configuration), and only for domains the auditor saw in HA's queries or hosts that appear in the
-  findings;
+  configuration), and only for hosts that appear in the findings of the latest report. From
+  `https://user:pass@api.example.com/v1?token=…` only `api.example.com` is sent; the path, the
+  query string (where tokens hide) and the user/password stay out. Local network IPs (192.168.x,
+  10.x, 127.x…), local names (`.local`, `localhost`…) and documentation addresses are not offered;
 - the connection only accepts the chosen provider's host, and the key never shows in logs.
 
 **Public data sent along.** Before asking, the auditor gathers public data about the host and sends
@@ -369,9 +278,9 @@ it to the AI as evidence; it also shows in the dialog, below the answer:
 - **DNS**, looked up through the DNS your home already uses (no new destination): IPs, CNAME chain,
   name servers and whether the domain has MX, SPF and DMARC (the TTL is left out: your home's cache
   only shows the time left, which would mislead the AI). The text of TXT records is
-  not sent. If AdGuard/Pi-hole blocks the domain (`0.0.0.0` or NXDOMAIN), the AI is told, so it does
-  not conclude the domain does not exist. The lookup is done in Python (`dnspython`), without running
-  `dig`;
+  not sent. If your DNS filter (AdGuard, Pi-hole) blocks the domain (`0.0.0.0` or NXDOMAIN), the AI
+  is told, so it does not conclude the domain does not exist. The lookup is done in Python
+  (`dnspython`), without running `dig`;
 - **registration (RDAP)**, the modern "whois": registration date (and how many days ago),
   expiration, registrar and status of the domain; for an IP, the network, the owning organisation
   and the country. The server is the one listed by IANA's official list (`data.iana.org/rdap`,
@@ -380,25 +289,14 @@ it to the AI as evidence; it also shows in the dialog, below the answer:
 A domain registered a few days ago, CNAMEs to tunnel or free hosting services and no
 MX/SPF for a domain that claims to be a company are signals the AI takes into account.
 
-The answer is saved and shows as an "AI: …" badge on the domain's row; clicking again shows the
-saved answer at no cost, and **Ask again** queries the provider again. **Ask the AI about all…** at
-the top of the table asks about every visible domain (it follows the table filter) that has no
-saved answer yet, one at a time: it says how many first and asks for confirmation, can be stopped
-by clicking it again, and stops at the first error. The answer is a language
-model's opinion, based on what it learned during training (it does not browse the web): it can be
-wrong, it does not know very new domains, and it does not create findings or decide anything on its
-own. Usage is billed by the provider to your account.
-
-The same button shows up **in the findings**: when a finding's code snippet has a URL or an IP, it
-gets **Ask the AI about <host>**, one button per host (up to 5). Only the host leaves the add-on:
-from `https://user:pass@api.example.com/v1?token=…` only `api.example.com` is sent; the path, the
-query string (where tokens hide) and the user/password stay out. Local network IPs (192.168.x,
-10.x, 127.x…), local names (`.local`, `localhost`…) and documentation addresses are not offered.
-For loose IPs the answer is usually "unknown", because IPs change owners often. With `ia_pesquisa_web` on,
-the AI first searches the web for the host (the provider's own search: Anthropic's for Claude, Google
-for Gemini), which helps with new domains and IPs; the saved answer shows "+ web" next to the model.
-
-Pi-hole v5 is not supported (old API).
+The answer is saved and shows as an "AI: …" badge next to the button; clicking again shows the
+saved answer at no cost, and **Ask again** queries the provider again. The answer is a language
+model's opinion, based on what it learned during training: it can be wrong, it does not know very
+new domains, and it does not create findings or decide anything on its own. For loose IPs the answer
+is usually "unknown", because IPs change owners often. With `ia_pesquisa_web` on, the AI first
+searches the web for the host (the provider's own search: Anthropic's for Claude, Google for
+Gemini), which helps with new domains and IPs; the saved answer shows "+ web" next to the model.
+Usage is billed by the provider to your account.
 
 ## Options
 
@@ -421,22 +319,14 @@ language.
 | `image_scan_skip` | `[]` | Slugs of add-ons whose images must not be scanned (e.g. `core_mosquitto`). |
 | `stats_interval_minutes` | `5` | CPU/memory/network collection interval. `0` turns it off. |
 | `limite_arquivo_mb` | `6` | Maximum size (1 to 64 MB) of each file in the code analysis. Larger ones show up as "Large file not analysed". Higher makes the scan slower and use more memory. |
-| `adguard_url` | empty | AdGuard Home address. E.g. `http://192.168.1.2:3000` or `http://a0d7b954-adguard:3000` (AdGuard as an add-on). |
-| `adguard_username` / `adguard_password` | empty | AdGuard Home login. The password is never logged. |
-| `pihole_url` | empty | Pi-hole v6 address. E.g. `http://pi.hole` or `http://192.168.1.3`. |
-| `pihole_password` | empty | Pi-hole v6 **app password**. Never logged. |
-| `dns_client_ips` | `[]` | IPs HA shows up with on the DNS server. Empty = host IPs (through the Supervisor) + `172.30.32.3` (Supervisor DNS). |
 | `lista_comunitaria` | `true` | Download and use the signed [community blocklist](#blocklist). |
 | `verificar_instalacoes` | `true` | Check installs and updates right away. See [Installs and updates](#installs-and-updates). |
 | `intervalo_verificacao_minutos` | `2` | How often (1 to 60 minutes) the auditor looks at what is installed. It is a light check; it only scans when something changed. |
-| `aviso_nivel_minimo` | `alta` | Minimum level that creates a notification after an install, an update or a DNS check: `critica`, `alta`, `media`, `baixa` or `desligado` (no notification). |
-| `dns_verify_tls` | `true` | Turn off only if AdGuard or Pi-hole uses HTTPS with a self-signed certificate (applies to both). |
-| `ia_provedor` | `desligado` | AI used by the **Ask the AI** button in the DNS tab: `desligado` (off), `gemini` or `claude`. See [DNS](#dns-optional-adguard-home-andor-pi-hole-v6). |
+| `aviso_nivel_minimo` | `alta` | Minimum level that creates a notification after an install or an update: `critica`, `alta`, `media`, `baixa` or `desligado` (no notification). |
+| `ia_provedor` | `desligado` | AI used by the **Ask the AI** button in the findings: `desligado` (off), `gemini` or `claude`. See [Ask the AI](#ask-the-ai-optional). |
 | `ia_chave_api` | | API key from Google AI Studio (Gemini) or the Claude Console (Claude). Usage is billed by the provider to your account. |
 | `ia_modelo` | | Model to use; empty = `gemini-3.5-flash-lite` (Gemini) or `claude-opus-5-5` (Claude). |
 | `ia_pesquisa_web` | `false` | The AI searches the web for the host before answering (abuse reports, blocklists, who operates it). Better answers for new domains and IPs, but each query costs more. The search is done by the provider, which only receives the host. |
-| `intervalo_dns_minutos` | `120` | How often (0 to 1440 minutes) the auditor runs the [DNS check](#dns-optional-adguard-home-andor-pi-hole-v6) on its own, between full scans. `0` = DNS only runs with the full scan. |
-| `vigia_dns_minutos` | `5` | How often (0 to 60 minutes) the DNS watch fetches only the new queries and, if something would alert, runs the DNS check right away. `0` = off. |
 | `allowlist` | `[]` | Exceptions; see below. |
 
 ## Overload protection
@@ -514,9 +404,7 @@ automation:
 
 Event data: `tipo` (`integracao`, `frontend`, `addon`), `componente`, `mudanca` (`novo` or
 `atualizado`), `versao`, `achados` (count per level: `critical`, `high`, `medium`, `low`, `info`),
-`lista_negra`, `alerta` (whether it reached the notification level) and `scan_id`. The
-[DNS check](#dns-optional-adguard-home-andor-pi-hole-v6) fires the same event when it finds
-something new, with `tipo: rede`, `componente: dns` and `mudanca: verificacao_dns`.
+`lista_negra`, `alerta` (whether it reached the notification level) and `scan_id`.
 
 What to know:
 
@@ -525,7 +413,7 @@ What to know:
   writing to `/config` or intercepting HACS, against the principle that the auditor must never
   become the biggest risk in the installation.
 - Only the steps that look at the component itself run (blocklist, static analysis, dependencies,
-  integrity, add-on permissions, code and image). DNS and traffic spikes stay for the full scan.
+  integrity, add-on permissions, code and image). Traffic spikes stay for the full scan.
 - Files in `www/` outside `community/` are not watched (they change often, e.g. camera snapshots);
   the full scan still checks them.
 - Components ignored with **Ignore…** on their row are not scanned or notified; the ones removed
@@ -607,7 +495,7 @@ without a file is not accepted (it would ignore everything).
 ignore list with the source "Configuration"; those entries can only be removed in the add-on's
 **Configuration** tab. Each entry has:
 
-- `component`: integration name, add-on slug, `dns` or `*` (any);
+- `component`: integration name, add-on slug or `*` (any);
 - `rule`: rule id (shown in the report), accepts wildcards such as `bandit.*` or `*`;
 - `path` (optional): file wildcard, as shown in the report;
 - `reason`: why it is acceptable (shown in the report).
@@ -795,27 +683,24 @@ temporary folder, and each tool's telemetry and version check are turned off.
 
 The auditor **never sends data from your installation to external services on its own**. The only
 outbound connections are downloads and queries to vulnerability databases, plus the optional
-[AI query](#dns-optional-adguard-home-andor-pi-hole-v6), which you turn on and trigger yourself:
+[AI query](#ask-the-ai-optional), which you turn on and trigger yourself:
 
 | Destination | What for | Who connects |
 |---|---|---|
 | `api.github.com`, `github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `raw.githubusercontent.com` | Download the integrations' and add-ons' code for comparison and analysis | Auditor (Python) |
 | `raw.githubusercontent.com` (`diogocaseca/ha-security-blocklist`) | Download the community blocklist and its signature (whole file; nothing is sent) | Auditor (Python) |
-| `raw.githubusercontent.com` (`hagezi/dns-blocklists`) | Download the threat and encrypted DNS lists (whole file, every 12 h; nothing is sent) | Auditor (Python) |
+| `raw.githubusercontent.com` (`hagezi/dns-blocklists`) | Download the threat list (whole file, every 12 h; nothing is sent) | Auditor (Python) |
 | `api.osv.dev` | Query vulnerabilities of the requirements (sends only package name and version) | pip-audit |
 | `api.osv.dev` | Check whether a requirement is a catalogued malicious package (sends only the package name) | Auditor (Python) |
 | Image registries (`ghcr.io`, Docker Hub and whichever registry each add-on uses) | Download image manifests and layers | Trivy |
 | `mirror.gcr.io`, `ghcr.io` | Download Trivy's vulnerability database | Trivy |
-| The `adguard_url` and `pihole_url` hosts | Read your DNS servers' query log (optional) | Auditor (Python) |
 | `generativelanguage.googleapis.com` (Gemini) or `api.anthropic.com` (Claude) | Only with `ia_provedor` set and only when you click **Ask the AI**: sends **only the host (domain or IP) name** and its public data (DNS and RDAP) | Auditor (Python) |
 | `data.iana.org` and the RDAP servers in IANA's list (e.g. `rdap.verisign.com`, `rdap.registro.br`, `rdap.arin.net`) | Only when you click **Ask the AI**: registration date and owner of the domain or IP (sends only the registered domain or the IP) | Auditor (Python) |
 
 In the Python code, every connection goes through a single client that requires HTTPS and checks
 the host of every request **and every redirect** against the list above. The GitHub token is only
-sent to GitHub's own hosts, never to the CDNs the API redirects to. For DNS, each server has its own
-client, which only talks to the host of its own URL (the AdGuard password never goes to Pi-hole and
-vice versa). It is the only place where HTTP without TLS is accepted, since it is common on a local
-network. The AI query also has its own client, which only talks to the chosen provider's host.
+sent to GitHub's own hosts, never to the CDNs the API redirects to. HTTP without TLS is never
+accepted. The AI query has its own client, which only talks to the chosen provider's host.
 
 AppArmor cannot filter the network by domain, so the filter lives in the code. Trivy's and
 pip-audit's connections are limited to what those tools do (registries, vulnerability databases)
@@ -825,8 +710,8 @@ and to the flags the auditor calls them with.
 
 Tokens, passwords and the contents of `secrets.yaml` **never** go to the log or the report:
 
-- the values in `secrets.yaml`, the `SUPERVISOR_TOKEN`, the `github_token` and the AdGuard and
-  Pi-hole passwords are loaded **only in memory** and replaced by `****` wherever they appear (code
+- the values in `secrets.yaml`, the `SUPERVISOR_TOKEN`, the `github_token` and the AI key
+  are loaded **only in memory** and replaced by `****` wherever they appear (code
   snippets, diffs, error messages, tracebacks), in both report languages;
 - known formats are masked even when they are not in `secrets.yaml`: JWT (including HA long-lived
   tokens), GitHub, AWS, Slack, Telegram and Google tokens, PEM private keys, passwords in URLs
@@ -858,9 +743,6 @@ Read this before concluding that "everything is clean":
   use. Use the count to identify outdated images.
 - **Traffic of add-ons with `host_network` is not measured**: Docker does not separate their
   traffic from the host's. Legitimate spikes (backups, uploads) also trigger alerts.
-- **DNS does not identify who made the query** (see the DNS section). Queries made by direct IP,
-  DNS over HTTPS or DNS servers hard-coded in the code do not go through your AdGuard/Pi-hole and do
-  not show up.
 - **Files that root without capabilities cannot read** (for example, `0600` files of another user
   in `/config`) are left out of the analysis.
 - **The add-on log is in Portuguese.**
@@ -870,8 +752,8 @@ Read this before concluding that "everything is clean":
 Everything lives in the add-on's `/data` (included in the add-on backups):
 
 - `auditor.db` (SQLite): scan history, ignore list, personal blocklist, interface preferences
-  (language), add-on statistics (30 days), traffic spikes, DNS domains already seen, ignored DNS
-  domains, the AI answers about domains, the components removed from the table and the discovery date of each component and finding;
+  (language), add-on statistics (30 days), traffic spikes, the AI answers about
+  hosts, the components removed from the table and the discovery date of each component and finding;
 - `reports/*.json`: the last `report_retention` reports, the same as the Export JSON button;
 - `cache/`: reference code from GitHub (integrity and add-ons), Trivy's database, pip-audit's cache
   and the community blocklist (`lista_comunitaria.json`).
@@ -902,13 +784,6 @@ in `image_scan_skip`. Trivy's database lives in `/data/cache/trivy`.
 **"Step postponed" shows up every time.** The system is busy at scan time. Use `horario_fixo` for a
 quiet time or raise `carga_maxima_por_cpu` / lower `memoria_minima_mb` (carefully: Trivy is the step
 that uses the most memory).
-
-**The DNS tab does not show up or is empty.**
-
-- Check the `auditor.dns.falha` finding, which tells the reason (URL, password, Pi-hole version).
-- On Pi-hole v6, use an **app password** (Settings → Web interface / API).
-- If the list is empty, find out in the AdGuard/Pi-hole log which IP HA shows up with and fill in
-  `dns_client_ips`.
 
 **Many false positives from one rule.** Use the [ignore list](#ignore-list-and-allowlist). If the
 rule is often wrong for popular integrations, open an issue with the code snippet (no secrets) so

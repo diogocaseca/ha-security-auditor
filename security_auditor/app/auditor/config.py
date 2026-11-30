@@ -37,37 +37,6 @@ class AllowlistEntry:
     fingerprints: frozenset[str] = frozenset()
 
 
-DNS_LABELS = {"adguard": "AdGuard Home", "pihole": "Pi-hole"}
-
-
-@dataclass(frozen=True)
-class DnsServer:
-    kind: str  # adguard | pihole
-    url: str | None
-    username: str | None = None
-    password: str | None = None
-
-    @property
-    def label(self) -> str:
-        return DNS_LABELS.get(self.kind, self.kind)
-
-
-def _text(value: Any) -> str | None:
-    return (str(value).strip() or None) if value else None
-
-
-def _dns_servers(raw: dict[str, Any]) -> tuple[DnsServer, ...]:
-    """AdGuard Home e/ou Pi-hole, usados juntos quando os dois estão configurados."""
-    servers: list[DnsServer] = []
-    if url := _text(raw.get("adguard_url")):
-        servers.append(DnsServer("adguard", url, _text(raw.get("adguard_username")),
-                                 str(raw["adguard_password"]) if raw.get("adguard_password") else None))
-    if url := _text(raw.get("pihole_url")):
-        servers.append(DnsServer("pihole", url, None,
-                                 str(raw["pihole_password"]) if raw.get("pihole_password") else None))
-    return tuple(servers)
-
-
 @dataclass(frozen=True)
 class Paths:
     config_dir: Path
@@ -100,12 +69,7 @@ class Options:
     image_scan_skip: tuple[str, ...] = field(default_factory=tuple)
     stats_interval_minutes: int = 5
     max_file_mb: int = 6  # arquivos maiores ficam fora do Semgrep e das buscas de ofuscação e de domínios
-    dns_servers: tuple[DnsServer, ...] = field(default_factory=tuple)
-    dns_client_ips: tuple[str, ...] = field(default_factory=tuple)
-    dns_verify_tls: bool = True
-    dns_interval_minutes: int = 120  # verificação só de DNS; 0 = só junto com a varredura completa
-    dns_watch_minutes: int = 5  # vigia de DNS (consultas novas, sem relatório); 0 = desligado
-    ai_provider: str = "desligado"  # desligado | gemini | claude (botão "Perguntar à IA" no DNS)
+    ai_provider: str = "desligado"  # desligado | gemini | claude (botão "Perguntar à IA" nos achados)
     ai_api_key: str | None = None
     ai_model: str | None = None  # vazio = modelo padrão do provedor
     ai_web_search: bool = False  # a IA pesquisa na web antes de responder (custa mais por consulta)
@@ -159,11 +123,6 @@ class Options:
             image_scan_skip=tuple(str(x).strip() for x in (raw.get("image_scan_skip") or []) if str(x).strip()),
             stats_interval_minutes=max(0, min(60, int(raw.get("stats_interval_minutes", 5)))),
             max_file_mb=max(1, min(64, int(raw.get("limite_arquivo_mb", 6)))),
-            dns_servers=_dns_servers(raw),
-            dns_client_ips=tuple(str(x).strip() for x in (raw.get("dns_client_ips") or []) if str(x).strip()),
-            dns_verify_tls=bool(raw.get("dns_verify_tls", True)),
-            dns_interval_minutes=max(0, min(1440, int(raw.get("intervalo_dns_minutos", 120)))),
-            dns_watch_minutes=max(0, min(60, int(raw.get("vigia_dns_minutos", 5)))),
             ai_provider=_ai_provider(raw.get("ia_provedor")),
             ai_api_key=(str(raw.get("ia_chave_api") or "").strip() or None),
             ai_model=(str(raw.get("ia_modelo") or "").strip() or None),

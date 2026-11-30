@@ -52,7 +52,6 @@ STEP_LABELS: dict[str, str] = {
     "codigo_addons": "código dos add-ons",
     "trafego_addons": "tráfego dos add-ons",
     "ameacas_codigo": "domínios do código em listas de ameaças",
-    "dns": "DNS",
     "imagens_addons": "imagens dos add-ons",
 }
 
@@ -71,6 +70,7 @@ CATEGORY_LABELS: dict[str, tuple[str, str]] = {
     "dependencia_maliciosa": ("dependência maliciosa", "malicious dependency"),
     "desserializacao": ("desserialização", "deserialization"),
     "destino_suspeito": ("destino suspeito", "suspicious destination"),
+    # Categorias da antiga verificação de DNS (até a 0.34): só em relatórios antigos.
     "dns_anormal": ("DNS anormal", "abnormal DNS"),
     "dns_bloqueado": ("DNS bloqueado", "blocked DNS"),
     "dns_novo": ("DNS novo", "new DNS"),
@@ -238,11 +238,6 @@ EN: dict[str, str] = {
     "aguarda o sistema desocupar": "waits for the system to be idle",
     "horário fixo": "fixed time",
     "nenhuma": "none",
-    "Servidores DNS:": "DNS servers:",
-    "testando a conexão…": "testing the connection…",
-    "verificado em {data}": "checked at {data}",
-    "Testar conexão": "Test connection",
-    "Testando…": "Testing…",
     "Este relatório aponta o que <strong>merece revisão humana</strong>. Um achado não significa que "
     "o componente seja malicioso; leia a explicação e decida.":
         "This report points out what <strong>deserves human review</strong>. A finding does not mean the "
@@ -342,28 +337,10 @@ EN: dict[str, str] = {
     "Configurações": "Configuration",
     "remova na aba Configuração": "remove it in the Configuration tab",
     "Nada está sendo ignorado.": "Nothing is being ignored.",
-    # --- DNS e resolvidos ---
-    "Domínios consultados": "Queried domains",
-    "Clientes considerados: {clientes}.": "Clients considered: {clientes}.",
-    "Mostrando os {n} mais recentes de {total}.": "Showing the {n} most recent out of {total}.",
-    "*.exemplo.com vale para exemplo.com e todos os subdomínios.": "*.example.com covers example.com and all its subdomains.",
-    "Domínios ignorados": "Ignored domains",
-    "Domínios que você reconhece saem dos achados de DNS (aleatórios, bloqueados, novos e suspeitos) a partir da <strong>próxima varredura</strong> e não aparecem na tabela de domínios consultados.":
-        "Domains you recognise are left out of the DNS findings (random, blocked, new and suspicious) from the <strong>next scan</strong> on and do not show in the queried domains table.",
-    "Nenhum domínio ignorado.": "No ignored domains.",
-    "Ignorar domínio": "Ignore domain",
-    "Ignorar domínio…": "Ignore domain…",
-    "Incluído em": "Added",
-    "Mostrar domínios ignorados ({n})": "Show ignored domains ({n})",
-    "ex.: api.exemplo.com ou *.exemplo.com": "e.g. api.example.com or *.example.com",
-    "Remover da lista de domínios ignorados? Ele volta aos achados na próxima varredura.":
-        "Remove it from the ignored domains? It comes back to the findings on the next scan.",
+    # --- Resolvidos ---
     "Domínio": "Domain",
     "Servidor": "Server",
-    "Consultas": "Queries",
-    "Bloqueadas": "Blocked",
     "Última": "Last",
-    "ambos": "both",
     "Resolvidos desde a varredura anterior": "Resolved since the previous scan",
     # Etapas da varredura
     "lista negra": "blocklist",
@@ -376,11 +353,6 @@ EN: dict[str, str] = {
     "tráfego dos add-ons": "add-on traffic",
     "imagens dos add-ons": "add-on images",
     "domínios do código em listas de ameaças": "code domains on threat lists",
-    "Achados de DNS: {n}": "DNS findings: {n}",
-    "Ver achados": "View findings",
-    "Nenhum achado de DNS nesta varredura.": "No DNS findings in this scan.",
-    "Os domínios consultados aparecem aqui depois da próxima varredura.":
-        "Queried domains appear here after the next scan.",
     # --- Lista negra ---
     "Malicioso": "Malicious",
     "Comprometido": "Compromised",
@@ -414,26 +386,13 @@ EN: dict[str, str] = {
     "Criado em": "Created",
     "Descoberto em": "Discovered",
     "Instalação/atualização:": "Install/update:",
-    "Ignorar todos…": "Ignore all…",
-    "Domínios ignorados deixam de gerar achados, inclusive de mineração e exfiltração. Confira a lista antes de confirmar.":
-        "Ignored domains no longer create findings, including mining and exfiltration ones. Check the list before confirming.",
-    "Ignorar todos os domínios": "Ignore all domains",
-    "Todos os {n} domínios da tabela que ainda não estão ignorados: {lista}":
-        "All {n} domains in the table that are not ignored yet: {lista}",
     "novo": "new",
     "atualizado": "updated",
     "removido": "removed",
     "verificação de instalação/atualização": "install/update check",
-    "verificação de DNS": "DNS check",
+    "verificação de DNS (versão antiga)": "DNS check (old version)",
+    "Verificação de DNS (versão antiga)": "DNS check (old version)",
     "Perguntar à IA": "Ask the AI",
-    "Perguntar à IA sobre todos…": "Ask the AI about all…",
-    "Parando…": "Stopping…",
-    "Todos os domínios visíveis já têm resposta da IA.": "Every visible domain already has an AI answer.",
-    "Perguntar ao {provedor} sobre {n} domínio(s)? Só o nome de cada domínio é enviado, uma pergunta por vez. O uso é cobrado pelo provedor, na sua conta.":
-        "Ask {provedor} about {n} domain(s)? Only each domain name is sent, one question at a time. Usage is billed "
-        "by the provider, to your account.",
-    "Perguntando {i} de {n}… (clique para parar)": "Asking {i} of {n}… (click to stop)",
-    "Parou depois de {n} resposta(s): {erro}": "Stopped after {n} answer(s): {erro}",
     "Opinião da IA": "AI opinion",
     "Opinião da IA ({modelo})": "AI opinion ({modelo})",
     "IA:": "AI:",
@@ -450,20 +409,12 @@ EN: dict[str, str] = {
         "on the official server listed by IANA). The answer is a language model's opinion: it can be wrong and "
         "does not replace your own check.",
     "Dados públicos consultados (DNS e registro):": "Public data looked up (DNS and registration):",
-    "Na lista de ameaças do HaGeZi como {entrada}": "On HaGeZi's threat list as {entrada}",
-    "Lista de ameaças": "Threat list",
-    "Servidor de DNS cifrado: quem usa resolve nomes por fora do seu filtro":
-        "Encrypted DNS server: whoever uses it resolves names outside your filter",
-    "DNS cifrado": "Encrypted DNS",
-    "Citado no código de:": "Mentioned in the code of:",
-    "Primeira consulta logo depois de:": "First queried right after:",
     "Perguntar à IA sobre {host}": "Ask the AI about {host}",
     "Consultando o {provedor}…": "Asking {provedor}…",
     "Não foi possível consultar a IA (HTTP {status}).": "Could not ask the AI (HTTP {status}).",
     "Não foi possível consultar a IA.": "Could not ask the AI.",
     "Resposta guardada de {data} · {modelo}": "Saved answer from {data} · {modelo}",
     "Consultado agora · {modelo}": "Asked just now · {modelo}",
-    "Verificação de DNS (só a parte de DNS foi atualizada)": "DNS check (only the DNS part was updated)",
     "descoberto em {data}": "discovered {data}",
     "qualquer tipo": "any type",
     "todas": "all",
@@ -540,11 +491,7 @@ EN: dict[str, str] = {
     "Componente {nome}.": "Component {nome}.",
     "Ignorar componente": "Ignore component",
     "Ignorar achados…": "Ignore findings…",
-    "Selecionar todos os domínios visíveis": "Select all visible domains",
-    "Selecionar {dominio}": "Select {dominio}",
     "Ignorar selecionados ({n})…": "Ignore selected ({n})…",
-    "Os {n} domínios selecionados: {lista}": "The {n} selected domains: {lista}",
-    "Ignorar domínios selecionados": "Ignore selected domains",
     "Selecionar todos": "Select all",
     "Selecionar este achado": "Select this finding",
     "Ignorar achados selecionados": "Ignore selected findings",

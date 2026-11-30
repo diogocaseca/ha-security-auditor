@@ -37,30 +37,9 @@ configuration:
     description: >-
       Larger files are left out of the code analysis (Semgrep and the obfuscated code and domain searches) and
       show up as "Large file not analysed". A higher limit makes the scan slower and use more memory. Default 6.
-  adguard_url:
-    name: AdGuard Home URL (phase 3, optional)
-    description: Fill AdGuard, Pi-hole or both (queries are combined). Add-on DNS goes through HA, so queries cannot be attributed to a specific add-on.
-  adguard_username:
-    name: AdGuard Home username
-  adguard_password:
-    name: AdGuard Home password
-  pihole_url:
-    name: Pi-hole v6 URL (phase 3, optional)
-  pihole_password:
-    name: Pi-hole app password
-  dns_client_ips:
-    name: Home Assistant IPs on the DNS server (optional)
-  dns_verify_tls:
-    name: Verify TLS certificate
-  intervalo_dns_minutos:
-    name: DNS check interval (minutes)
-    description: How often the auditor re-reads the AdGuard/Pi-hole log and updates only the DNS part of the report, without scanning the components again. New DNS findings raise an alert in HA according to the minimum alert level. From 0 to 1440 minutes; default 120. With 0, DNS only runs together with the full scan.
-  vigia_dns_minutos:
-    name: DNS watch (minutes)
-    description: How often the auditor fetches only the new queries from AdGuard/Pi-hole and analyses them, without saving a report. If something that would alert shows up (domain on a threat list, tunnel, mining…), it runs the DNS check right away, which updates the report and alerts. From 0 to 60 minutes; default 5. With 0, the watch is off.
   ia_provedor:
     name: AI for checking domains
-    description: Shows the "Ask the AI" button in the DNS tab's domain table and in findings with a URL or IP. When clicked, only the host (domain or IP) is sent to the chosen provider (Gemini or Claude); nothing else about your installation leaves the add-on. Off by default. The answer is a language model's opinion and can be wrong.
+    description: Shows the "Ask the AI" button in findings with a URL or IP. When clicked, only the host (domain or IP) is sent to the chosen provider (Gemini or Claude); nothing else about your installation leaves the add-on. Off by default. The answer is a language model's opinion and can be wrong.
   ia_chave_api:
     name: AI API key
     description: Key from Google AI Studio (Gemini) or the Claude Console (Claude). It stays in the add-on and never shows in logs or in the report. Usage is billed by the provider, to your account.

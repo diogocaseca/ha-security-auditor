@@ -1,5 +1,5 @@
 name: HA Security Auditor
-version: "0.34.1"
+version: "0.35.0"
 slug: security_auditor
 description: >-
   Audita integrações customizadas (HACS) e add-ons instalados e gera um
@@ -59,15 +59,6 @@ options:
   image_scan_skip: []
   stats_interval_minutes: 5
   limite_arquivo_mb: 6
-  adguard_url: ""
-  adguard_username: ""
-  adguard_password: ""
-  pihole_url: ""
-  pihole_password: ""
-  dns_client_ips: []
-  dns_verify_tls: true
-  intervalo_dns_minutos: 120
-  vigia_dns_minutos: 5
   ia_provedor: desligado
   ia_chave_api: ""
   ia_modelo: ""
@@ -95,16 +86,6 @@ schema:
     - str
   stats_interval_minutes: int(0,60)
   limite_arquivo_mb: int(1,64)
-  adguard_url: str?
-  adguard_username: str?
-  adguard_password: password?
-  pihole_url: str?
-  pihole_password: password?
-  dns_client_ips:
-    - str
-  dns_verify_tls: bool
-  intervalo_dns_minutos: int(0,1440)
-  vigia_dns_minutos: int(0,60)
   ia_provedor: list(desligado|gemini|claude)
   ia_chave_api: password?
   ia_modelo: str?
