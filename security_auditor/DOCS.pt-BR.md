@@ -220,6 +220,33 @@ informa de cada anexo (sem baixar nada a mais): se bater, vira **Sobra de uma ve
 Só a pasta com o nome exato do repositório fica ligada ao registro do HACS; uma pasta que só difere
 em maiúsculas (instalação antiga ou manual) aparece como manual.
 
+**Pastas de integrações em `www/`.** Algumas integrações copiam o próprio painel para
+`www/<nome>` (por exemplo, a `ha_tracker` para `www/ha-tracker`). Quando o nome da pasta bate com o
+domínio ou com o nome do repositório de uma integração (sem diferenciar maiúsculas, `-` e `_`), os
+arquivos dela são analisados como parte dessa integração: os achados aparecem nela, contam para as
+capacidades e cadeias dela, e a linha mostra "também em: www/<nome>". A integridade continua comparando
+só `custom_components/<nome>`. O que sobra em `www/` fora de `community/` fica no componente `www`.
+
+**Arquivos públicos em `/local`.** O Home Assistant publica tudo o que está em `/config/www` no endereço
+`/local/…` **sem pedir login**. O auditor procura ali, só pelo nome e pelo tipo (o conteúdo nunca é lido
+nem vai para o relatório), arquivos que não deveriam estar públicos:
+
+| Regra | O que procura | Severidade |
+|---|---|---|
+| `auditor.www.segredos` | `secrets.yaml`, `secrets*.yaml`, `.env` | Crítica |
+| `auditor.www.chave-privada` | `id_rsa`, `id_ed25519` e afins, `.key`, `.p12`, `.pfx`, `.ppk`, `.pem` (fora `cert*.pem` e `*chain*.pem`) | Crítica |
+| `auditor.www.storage-ha` | pasta `.storage` (usuários, tokens, credenciais) | Crítica |
+| `auditor.www.git` | pasta `.git` (o histórico traz versões antigas, inclusive segredos apagados) | Alta |
+| `auditor.www.banco` | bancos SQLite (`.db`, `.sqlite`, `.db-wal`…) | Alta |
+| `auditor.www.backup` | arquivos compactados (`.tar`, `.tar.gz`, `.tgz`, `.zip`, `.7z`, `.rar`) | Alta |
+| `auditor.www.config-ha` | `configuration.yaml`, `automations.yaml`, `known_devices.yaml` e outros da configuração | Alta |
+| `auditor.www.log` | logs (`.log`, `.log.1`…) | Média |
+| `auditor.www.copia` | cópias esquecidas (`.bak`, `.old`, `.orig`, `.swp`, `~`) | Média |
+| `auditor.www.yaml` | outros arquivos YAML | Média |
+
+O achado fica no componente dono da pasta (card, integração ou `www`) e mostra o endereço `/local/…`.
+Links simbólicos não são seguidos, e cada componente gera no máximo 30 desses achados.
+
 ### Outros add-ons (via API do Supervisor)
 
 O próprio Security Auditor fica de fora (permissões, código, imagem e tráfego): ele se
@@ -423,7 +450,8 @@ O que saber:
   integridade, permissões, código e imagem dos add-ons). Picos de tráfego ficam para a
   varredura completa.
 - Arquivos de `www/` fora de `community/` não são vigiados (mudam muito, ex.: fotos de câmera); a
-  varredura completa continua verificando-os.
+  varredura completa continua verificando-os. Uma pasta `www/<nome>` ligada a uma integração é
+  analisada de novo junto com ela quando a integração é atualizada.
 - Componentes ignorados com **Ignorar…** na linha deles não são varridos nem avisados; os
   tirados da tabela com **Excluir…** também não, enquanto os arquivos continuarem iguais (veja a
   [lista de ignorados](#lista-de-ignorados-e-allowlist)).

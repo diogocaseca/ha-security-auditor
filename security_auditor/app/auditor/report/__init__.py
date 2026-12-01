@@ -66,6 +66,7 @@ _DETAIL_KEYS = (
     ("nome", ""),
     ("versao", "versão"),
     ("origem", "origem"),
+    ("tambem_em", "também em"),
     ("integridade", "integridade"),
     ("codigo_fonte", "código"),
     ("envio_medio", "envio médio"),

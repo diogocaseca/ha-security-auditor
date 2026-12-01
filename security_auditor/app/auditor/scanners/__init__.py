@@ -11,6 +11,7 @@ from .code_threats import CodeThreatScanner
 from .deps import DependencyScanner
 from .integrity import IntegrityScanner
 from .obfuscation import ObfuscationScanner
+from .public_files import PublicFilesScanner
 from .repo_signals import RepoSignalsScanner
 from .static import StaticAnalysisScanner
 from .traffic import TrafficScanner
@@ -24,6 +25,8 @@ def default_scanners() -> list[Scanner]:
         # Fase 1: integrações customizadas e www/
         StaticAnalysisScanner(),
         ObfuscationScanner(),
+        # Arquivos sensíveis em www/, publicada em /local/ sem login (só nomes; rápido)
+        PublicFilesScanner(),
         DependencyScanner(),
         IntegrityScanner(),
         # Lista negra (comunitária e pessoal): comparação local, rápida. Depois da integridade, que decide qual

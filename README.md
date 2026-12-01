@@ -19,6 +19,7 @@ selector in the interface), for **human review**.
 |---|---|
 | **Integration and `www/` code** | Semgrep with 24 custom rules (obfuscation, `eval`/`exec`, system commands, download and execution, reading `secrets.yaml` and `.storage/auth`, token theft in the browser, suspicious destinations) + Bandit |
 | **Dependencies** | pip-audit against the OSV database, without installing anything |
+| **Public files under `/local`** | Looks in `www/` (published without login) for copies of `secrets.yaml`, private keys, `.storage`, `.git`, databases, backups and logs, by name only |
 | **Integrity** | Compares each file of integrations and HACS cards with the official GitHub release (SHA-256); modified or extra file = High |
 | **Add-on permissions** | `docker_api`, `full_access`, `host_network`, capabilities, AppArmor, Supervisor role, protection mode, security rating, updates |
 | **Add-on images** | Trivy in remote mode (no Docker): CVEs and embedded secrets |

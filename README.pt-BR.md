@@ -18,6 +18,7 @@ em inglês ou português (seletor EN | PT na interface), para **revisão humana*
 |---|---|
 | **Código das integrações e do `www/`** | Semgrep com 24 regras próprias (ofuscação, `eval`/`exec`, comandos do sistema, download e execução, leitura de `secrets.yaml` e `.storage/auth`, roubo do token no navegador, destinos suspeitos) + Bandit |
 | **Dependências** | pip-audit contra a base OSV, sem instalar nada |
+| **Arquivos públicos em `/local`** | Procura em `www/` (publicada sem login) cópias de `secrets.yaml`, chaves privadas, `.storage`, `.git`, bancos, backups e logs, só pelo nome |
 | **Integridade** | Compara cada arquivo das integrações e dos cards do HACS com a release oficial no GitHub (SHA-256); arquivo alterado ou extra = Alta |
 | **Permissões dos add-ons** | `docker_api`, `full_access`, `host_network`, capacidades, AppArmor, papel no Supervisor, modo de proteção, nota de segurança, atualizações |
 | **Imagens dos add-ons** | Trivy em modo remoto (sem Docker): CVEs e segredos embutidos |

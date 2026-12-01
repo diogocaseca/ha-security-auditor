@@ -184,7 +184,12 @@ class ScanEngine:
         for c in base.components:
             if (c.component_type, c.name) not in changed:
                 ctx.components.setdefault((c.component_type, c.name), dict(c.metadata))
-        kept = [f for f in base.findings if (f.component_type, f.component) not in changed]
+        # Pastas em www/ que passaram a ser de um componente varrido agora (ex.: www/ha-tracker da integração
+        # ha_tracker): os achados antigos delas, ainda no componente "www", saem para não duplicar.
+        inv = ctx._inventory
+        moved = tuple(f"{inv.rel(d)}/" for c in inv.components for d in c.extra_dirs) if inv is not None else ()
+        kept = [f for f in base.findings if (f.component_type, f.component) not in changed
+                and not (f.component == "www" and (f.file or "").startswith(moved))]
         for f in kept:
             f.is_new = False
         result.findings.extend(kept)

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.36.0
+
+A pasta `www` é publicada pelo Home Assistant em `/local/…` **sem login**. Duas mudanças por causa disso:
+
+- **Pastas de integrações em `www/`**: quando uma integração copia o próprio painel para `www/<nome>`
+  (ex.: `ha_tracker` → `www/ha-tracker`), os arquivos dessa pasta passam a ser analisados como parte da
+  integração. Antes, os achados (leitura do token, por exemplo) caíam no componente genérico `www`, longe
+  da integração que os instala, e ficavam fora das capacidades e cadeias dela. A ligação é pelo nome da
+  pasta igual ao domínio ou ao nome do repositório (sem diferenciar maiúsculas, `-` e `_`), e a linha
+  do componente mostra "também em: www/<nome>". Os achados antigos dessas pastas saem do componente `www`
+  na próxima varredura.
+- **Arquivos sensíveis públicos em `/local`** (etapa nova "arquivos públicos em /local"): cópias do
+  `secrets.yaml` ou `.env`, chaves privadas e a pasta `.storage` (Crítica); pasta `.git`, bancos SQLite,
+  backups compactados e arquivos da configuração do HA (Alta); logs, cópias `.bak`/`.old` e outros YAML
+  (Média). Só o nome e o tipo do arquivo são usados: o conteúdo nunca é lido nem vai para o relatório. O
+  achado mostra o endereço `/local/…` e fica no componente dono da pasta.
+
 ## 0.35.1
 
 - **Trecho vazio ("…") em código minificado**: se o arquivo mudava entre a análise e a leitura do

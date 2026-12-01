@@ -210,6 +210,34 @@ version** (can be deleted) or **File from another version** (interrupted update)
 the folder with the repository's exact name is linked to the HACS record; a folder that only
 differs in letter case (an old or manual install) shows as manual.
 
+**Integration folders in `www/`.** Some integrations copy their own panel to `www/<name>` (for
+example, `ha_tracker` to `www/ha-tracker`). When the folder name matches the domain or the repository
+name of an integration (ignoring letter case, `-` and `_`), its files are analysed as part of that
+integration: the findings show up there, count for its capabilities and chains, and the row shows
+"also in: www/<name>". Integrity still compares only `custom_components/<name>`. Whatever is left in
+`www/` outside `community/` stays in the `www` component.
+
+**Public files under `/local`.** Home Assistant publishes everything in `/config/www` at `/local/…`
+**without asking for login**. The auditor looks there, by name and type only (the content is never read
+nor put in the report), for files that should not be public:
+
+| Rule | What it looks for | Severity |
+|---|---|---|
+| `auditor.www.segredos` | `secrets.yaml`, `secrets*.yaml`, `.env` | Critical |
+| `auditor.www.chave-privada` | `id_rsa`, `id_ed25519` and the like, `.key`, `.p12`, `.pfx`, `.ppk`, `.pem` (except `cert*.pem` and `*chain*.pem`) | Critical |
+| `auditor.www.storage-ha` | `.storage` folder (users, tokens, credentials) | Critical |
+| `auditor.www.git` | `.git` folder (its history carries old versions, including deleted secrets) | High |
+| `auditor.www.banco` | SQLite databases (`.db`, `.sqlite`, `.db-wal`…) | High |
+| `auditor.www.backup` | archives (`.tar`, `.tar.gz`, `.tgz`, `.zip`, `.7z`, `.rar`) | High |
+| `auditor.www.config-ha` | `configuration.yaml`, `automations.yaml`, `known_devices.yaml` and other configuration files | High |
+| `auditor.www.log` | logs (`.log`, `.log.1`…) | Medium |
+| `auditor.www.copia` | forgotten copies (`.bak`, `.old`, `.orig`, `.swp`, `~`) | Medium |
+| `auditor.www.yaml` | other YAML files | Medium |
+
+The finding goes to the component that owns the folder (card, integration or `www`) and shows the
+`/local/…` address. Symbolic links are not followed, and each component produces at most 30 of these
+findings.
+
 ### Other add-ons (through the Supervisor API)
 
 The Security Auditor itself is left out (permissions, code, image and traffic): it identifies itself
@@ -415,7 +443,8 @@ What to know:
 - Only the steps that look at the component itself run (blocklist, static analysis, dependencies,
   integrity, add-on permissions, code and image). Traffic spikes stay for the full scan.
 - Files in `www/` outside `community/` are not watched (they change often, e.g. camera snapshots);
-  the full scan still checks them.
+  the full scan still checks them. A `www/<name>` folder linked to an integration is analysed again
+  together with it when the integration is updated.
 - Components ignored with **Ignore…** on their row are not scanned or notified; the ones removed
   with **Remove…** are not either, as long as their files stay the same (see
   [Ignore list](#ignore-list-and-allowlist)).

@@ -48,6 +48,9 @@ class Component:
     # Outros registros do HACS que instalam na mesma pasta (ex.: o bar-card original e um fork, os dois com o
     # nome "bar-card"). A integridade descobre qual deles é o instalado; até lá vale ``hacs``.
     hacs_alternatives: list[HacsEntry] = field(default_factory=list)
+    # Pastas fora de ``path`` que também são do componente: o painel que uma integração copia para
+    # www/<nome> (servido em /local/<nome>). Os arquivos delas já estão em ``files``.
+    extra_dirs: list[Path] = field(default_factory=list)
 
     @property
     def version(self) -> str | None:
@@ -66,15 +69,21 @@ class Component:
                 return m.group(1), m.group(2).removesuffix(".git")
         return None
 
+    def owns(self, path: Path) -> bool:
+        return path.is_relative_to(self.path) or any(path.is_relative_to(d) for d in self.extra_dirs)
+
     def metadata(self) -> dict[str, Any]:
         repo = self.github_repo()
-        return {
+        meta: dict[str, Any] = {
             "caminho": self.rel_path,
             "versao": self.version,
             "repositorio": f"{repo[0]}/{repo[1]}" if repo else None,
             "origem": "HACS" if self.hacs else "manual",
             "arquivos": len(self.files),
         }
+        if self.extra_dirs:
+            meta["tambem_em"] = ", ".join(f"www/{d.name}" for d in self.extra_dirs)
+        return meta
 
 
 @dataclass
@@ -89,10 +98,13 @@ class Inventory:
         return self.integrations + self.frontend
 
     def owner_of(self, path: Path) -> Component | None:
+        """Componente dono do arquivo: a pasta mais específica que o contém (as pastas extras contam)."""
         best: Component | None = None
+        best_depth = -1
         for comp in self.components:
-            if path.is_relative_to(comp.path) and (best is None or len(comp.path.parts) > len(best.path.parts)):
-                best = comp
+            for root in (comp.path, *comp.extra_dirs):
+                if path.is_relative_to(root) and len(root.parts) > best_depth:
+                    best, best_depth = comp, len(root.parts)
         return best
 
     def rel(self, path: Path) -> str:
@@ -207,6 +219,38 @@ def load_hacs(config_dir: Path) -> list[HacsEntry]:
     return entries
 
 
+def _key(name: str) -> str:
+    return name.strip().lower().replace("-", "_")
+
+
+def _attach_www_folders(inv: Inventory, www: Path, community: Path) -> list[Path]:
+    """Liga www/<nome> à integração com o mesmo nome (domínio ou repositório) e devolve as pastas ligadas.
+
+    Várias integrações copiam o próprio painel para www/<nome> (ex.: ha_tracker → www/ha-tracker). Sem isso,
+    o código desse painel aparecia no componente genérico "www", longe da integração que o instala.
+    """
+    owners: dict[str, Component] = {}
+    for comp in inv.integrations:
+        owners.setdefault(_key(comp.name), comp)
+    for comp in inv.integrations:
+        repo = comp.github_repo()
+        if repo:
+            owners.setdefault(_key(repo[1]), comp)
+    attached: list[Path] = []
+    for d in sorted(www.iterdir()):
+        if d == community or not d.is_dir() or d.is_symlink() or d.name.startswith("."):
+            continue
+        comp = owners.get(_key(d.name))
+        if comp is None:
+            continue
+        # Links simbólicos dela continuam no componente "www", que os aponta pelo caminho em www/.
+        files, _links = walk_files(d)
+        comp.extra_dirs.append(d)
+        comp.files.extend(files)
+        attached.append(d)
+    return attached
+
+
 def discover(config_dir: Path) -> Inventory:
     inv = Inventory(config_dir=config_dir, hacs_entries=load_hacs(config_dir))
     by_domain = {e.domain: e for e in inv.hacs_entries if e.category == "integration" and e.domain}
@@ -273,9 +317,12 @@ def discover(config_dir: Path) -> Inventory:
                             hacs_alternatives=list(same_name.get(d.name, [])[1:]),
                         )
                     )
-        # Demais arquivos de www/ (fora de community/) formam o componente "www".
+        attached = _attach_www_folders(inv, www, community)
+        taken = [community, *attached]
+        # Demais arquivos de www/ (fora de community/ e das pastas de integrações) formam o componente "www".
         files, links = walk_files(www)
-        rest = [f for f in files if not f.is_relative_to(community)]
+        rest = [f for f in files if not any(f.is_relative_to(t) for t in taken)]
+        links = [x for x in links if not (www / x).is_relative_to(community)]
         if rest or links:
             inv.frontend.append(
                 Component(
@@ -284,7 +331,7 @@ def discover(config_dir: Path) -> Inventory:
                     path=www,
                     rel_path="www",
                     files=rest,
-                    symlinks=[x for x in links if not x.startswith("community")],
+                    symlinks=links,
                 )
             )
     return inv

@@ -152,7 +152,7 @@ class ObfuscationScanner:
     def _scan_all(self, inv: Inventory, comps: list[Component], max_bytes: int = MAX_ANALYZED_FILE) -> list[Finding]:
         findings: list[Finding] = []
         for comp in comps:
-            for path in _all_files(comp.path):
+            for path in [p for root in (comp.path, *comp.extra_dirs) for p in _all_files(root)]:
                 kind = _binary_kind(path)
                 if kind is not None:
                     findings.append(_binary_finding(comp, inv, path, kind))
