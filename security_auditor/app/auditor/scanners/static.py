@@ -807,7 +807,9 @@ def read_snippet(
     for i, text in enumerate(lines):
         if len(text) > _MAX_LINE_CHARS:
             col = (start_col or 1) - 1 if i == 0 else 0
-            left = max(0, col - 60)
+            # Coluna além do fim da linha: o arquivo mudou depois da análise (ex.: atualização no meio da
+            # varredura). Sem o limite, o recorte saía vazio ("…") e mudava a identidade do achado.
+            left = max(0, min(col - 60, len(text) - _MAX_LINE_CHARS))
             right = left + _MAX_LINE_CHARS
             text = ("…" if left else "") + text[left:right] + ("…" if right < len(text) else "")
         out.append(text)

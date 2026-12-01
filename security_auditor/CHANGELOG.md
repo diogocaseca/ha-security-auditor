@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.1
+
+- **Trecho vazio ("…") em código minificado**: se o arquivo mudava entre a análise e a leitura do
+  trecho (por exemplo, um card atualizado pelo HACS no meio da varredura), a coluna apontada pelo
+  Semgrep ficava além do fim da linha e o trecho saía vazio. Como o trecho entra na identidade do
+  achado, o mesmo achado aparecia como resolvido e novo. Agora o recorte fica com o fim da linha.
+
 ## 0.35.0
 
 **A verificação de DNS saiu.** O auditor passa a focar só na análise do código dos componentes.
