@@ -174,7 +174,8 @@ class IntegrityScanner:
         owner, name = comp.hacs.owner_repo
         try:
             ref, sources = await fetch_card_sources(ctx, owner, name, refs)
-            found = await asyncio.to_thread(compare_card, comp, sources, ref, f"{owner}/{name}", _diff)
+            found = await asyncio.to_thread(compare_card, comp, sources, ref, f"{owner}/{name}", _diff,
+                                            ctx.official_files)
         except CardNotVerifiable as err:
             return [], Bi(f"não verificada: {err}", f"not verified: {err.en}")
         except (HttpError, EgressDeniedError, DownloadTooLargeError, UnsafeArchiveError,

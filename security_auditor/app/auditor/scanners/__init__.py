@@ -25,10 +25,11 @@ def default_scanners() -> list[Scanner]:
         # Fase 1: integrações customizadas e www/
         StaticAnalysisScanner(),
         ObfuscationScanner(),
-        # Arquivos sensíveis em www/, publicada em /local/ sem login (só nomes; rápido)
-        PublicFilesScanner(),
         DependencyScanner(),
         IntegrityScanner(),
+        # Arquivos sensíveis em www/, publicada em /local/ sem login (só nomes; rápido). Depois da integridade,
+        # que separa os arquivos que vieram iguais na release oficial do card.
+        PublicFilesScanner(),
         # Lista negra (comunitária e pessoal): comparação local, rápida. Depois da integridade, que decide qual
         # registro do HACS é o instalado quando dois repositórios usam a mesma pasta.
         BlocklistScanner(),

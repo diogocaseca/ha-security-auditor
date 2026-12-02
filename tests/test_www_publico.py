@@ -161,3 +161,44 @@ def test_symlinks_in_www_are_not_followed(tmp_path):
 
 def test_public_files_scanner_is_registered():
     assert "arquivos_publicos" in {s.name for s in default_scanners()}
+
+
+def test_files_identical_to_the_official_release_are_skipped(tmp_path):
+    # Cards que publicam exemplos em dist/ (um secrets.yaml de exemplo, YAML de controles) ou deixam o .zip da
+    # release: o arquivo é do autor, igual ao do GitHub, não um dado da instalação.
+    _config(tmp_path)
+    _write(tmp_path / "www" / "community" / "remote" / "yaml" / "secrets.yaml")
+    _write(tmp_path / "www" / "community" / "remote" / "secrets.yaml")
+    official = {"www/community/remote/yaml/secrets.yaml"}
+    found = [f.file for f in scan_www(discover(tmp_path), official)]
+    assert found == ["www/community/remote/secrets.yaml"]  # o que não veio da release continua
+
+
+def test_public_files_run_after_integrity():
+    names = [s.name for s in default_scanners()]
+    assert names.index("arquivos_publicos") > names.index("integridade")
+
+
+def test_generic_yaml_is_low():
+    from auditor.scanners.public_files import _RULES
+
+    assert _RULES["yaml"][0] == Severity.LOW
+
+
+def test_compare_card_reports_official_files(tmp_path):
+    from auditor.inventory import Component
+    from auditor.scanners.card_integrity import compare_card
+
+    card = tmp_path / "config" / "www" / "community" / "remote"
+    _write(card / "remote.js", "codigo")
+    _write(card / "remotes" / "secrets.yaml", "exemplo")
+    _write(card / "meu.yaml", "meu")
+    sources = tmp_path / "src"
+    _write(sources / "tree" / "dist" / "remote.js", "codigo")
+    _write(sources / "tree" / "dist" / "remotes" / "secrets.yaml", "exemplo")
+    comp = Component(name="remote", component_type=ComponentType.FRONTEND, path=card,
+                     rel_path="www/community/remote")
+    official: set[str] = set()
+    found = compare_card(comp, sources, "1.0", "dono/remote", lambda a, b: "", official)
+    assert official == {"www/community/remote/remote.js", "www/community/remote/remotes/secrets.yaml"}
+    assert [f.file for f in found] == ["www/community/remote/meu.yaml"]  # extra: não é oficial

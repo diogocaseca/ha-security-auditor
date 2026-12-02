@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.36.1
+
+- **Arquivos públicos em `/local` sem falso alarme para arquivos do autor**: um card que publica exemplos
+  em `dist/` (por exemplo, um `secrets.yaml` de controle remoto) ou que deixa o `.zip` da release na pasta
+  gerava achados Críticos e Altos. Agora, os arquivos que a integridade confirmou iguais aos de uma
+  release oficial ficam de fora: são do autor e já estão públicos no GitHub. Para isso, a etapa passou a
+  rodar depois da integridade. Um arquivo do mesmo tipo que não veio da release continua sendo avisado.
+- **YAML genérico em `/local`** caiu de Média para Baixa (configurações de plugins como o
+  `custom-sidebar-config.yaml` precisam ficar ali).
+- **Achados do código-fonte dos add-ons não aparecem mais como resolvidos e novos depois de uma
+  atualização**: a versão (`dono/repo@versão:`) saiu da identidade do achado. Na primeira varredura
+  depois desta versão, esses achados mudam de identidade uma vez; achados já ignorados continuam
+  ignorados.
+
 ## 0.36.0
 
 A pasta `www` é publicada pelo Home Assistant em `/local/…` **sem login**. Duas mudanças por causa disso:

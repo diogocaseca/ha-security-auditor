@@ -222,8 +222,12 @@ def _candidates(sources: Path, rel: str) -> list[Path]:
     return [p for p in paths if p.is_file()]
 
 
-def compare_card(comp: Component, sources: Path, ref: str, repo: str, diff) -> list[Finding]:
-    """Achados do card: arquivos alterados, sem correspondente e .gz diferentes do .js."""
+def compare_card(comp: Component, sources: Path, ref: str, repo: str, diff,
+                 official: set[str] | None = None) -> list[Finding]:
+    """Achados do card: arquivos alterados, sem correspondente e .gz diferentes do .js.
+
+    ``official`` recebe os arquivos (relativos a /config) idênticos aos de uma release publicada.
+    """
     files, _links = walk_files(comp.path)
     local = {f.relative_to(comp.path).as_posix(): f for f in files}
     digests = _load_digests(sources)
@@ -234,10 +238,14 @@ def compare_card(comp: Component, sources: Path, ref: str, repo: str, diff) -> l
         cands = _candidates(sources, rel)
         mine = _sha(path)
         if any(_sha(c) == mine for c in cands) or ("/" not in rel and (digests.get("atual") or {}).get(rel) == mine):
+            if official is not None:
+                official.add(f"{comp.rel_path}/{rel}")
             continue
         other = [tag for tag, digest in (digests.get("outras") or {}).get(rel, []) if digest == mine] \
             if "/" not in rel else []
         if other:
+            if official is not None:
+                official.add(f"{comp.rel_path}/{rel}")
             leftover = not cands and rel not in (digests.get("atual") or {})
             findings.append(_other_release(comp, rel, ref, repo, other[0], leftover))
             continue

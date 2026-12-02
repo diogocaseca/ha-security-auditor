@@ -232,11 +232,12 @@ nor put in the report), for files that should not be public:
 | `auditor.www.config-ha` | `configuration.yaml`, `automations.yaml`, `known_devices.yaml` and other configuration files | High |
 | `auditor.www.log` | logs (`.log`, `.log.1`…) | Medium |
 | `auditor.www.copia` | forgotten copies (`.bak`, `.old`, `.orig`, `.swp`, `~`) | Medium |
-| `auditor.www.yaml` | other YAML files | Medium |
+| `auditor.www.yaml` | other YAML files | Low |
 
 The finding goes to the component that owns the folder (card, integration or `www`) and shows the
 `/local/…` address. Symbolic links are not followed, and each component produces at most 30 of these
-findings.
+findings. Card files that integrity confirmed identical to an official release (an example `secrets.yaml`
+in `dist/`, the release `.zip`) are left out: they belong to the author and are already public on GitHub.
 
 ### Other add-ons (through the Supervisor API)
 

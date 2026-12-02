@@ -91,7 +91,7 @@ _RULES: dict[str, tuple[Severity, str, str, str, str]] = {
         ("A file copy (.bak, .old, .orig) is in the www folder, which Home Assistant publishes without login. "
         "Forgotten copies are often configuration files.")),
     "yaml": (
-        Severity.MEDIUM, "Arquivo YAML publicado em /local",
+        Severity.LOW, "Arquivo YAML publicado em /local",
         ("Um arquivo YAML está na pasta www, que o Home Assistant publica sem login. Cards quase nunca trazem "
         "YAML; pode ser um pedaço da configuração."),
         "YAML file published under /local",
@@ -141,7 +141,8 @@ def _finding(comp_name: str, comp_type: str, rel: str, rule: str) -> Finding:
     )
 
 
-def scan_www(inv: Inventory) -> list[Finding]:
+def scan_www(inv: Inventory, official: frozenset[str] | set[str] = frozenset()) -> list[Finding]:
+    """``official``: arquivos iguais aos de uma release publicada (do autor, não da instalação); ficam de fora."""
     www = inv.config_dir / "www"
     if not www.is_dir() or www.is_symlink():
         return []
@@ -151,6 +152,8 @@ def scan_www(inv: Inventory) -> list[Finding]:
     def add(path: Path, rule: str) -> None:
         comp = inv.owner_of(path)
         if comp is None:  # varredura parcial ou componente ignorado: não é deste relatório
+            return
+        if inv.rel(path) in official:
             return
         n = per_comp.get(comp.name, 0)
         if n < MAX_PER_COMPONENT:
@@ -187,4 +190,4 @@ class PublicFilesScanner:
 
     async def scan(self, ctx: ScanContext) -> list[Finding]:
         inv: Inventory = ctx.inventory()
-        return await asyncio.to_thread(scan_www, inv)
+        return await asyncio.to_thread(scan_www, inv, frozenset(ctx.official_files))

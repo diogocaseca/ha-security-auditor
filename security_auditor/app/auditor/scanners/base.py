@@ -39,6 +39,9 @@ class ScanContext:
     ignore_entries: tuple[Any, ...] = ()
     # Varredura parcial (instalação ou atualização): só estes (tipo, nome). None = todos.
     only: frozenset[tuple[str, str]] | None = None
+    # Arquivos (relativos a /config) que a integridade confirmou iguais a uma release oficial: são do autor,
+    # não da instalação (ex.: um secrets.yaml de exemplo que o card publica em dist/).
+    official_files: set[str] = field(default_factory=set)
 
     @property
     def partial(self) -> bool:

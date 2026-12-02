@@ -20,3 +20,33 @@ def test_column_past_end_of_line_keeps_the_tail(tmp_path):
     out = read_snippet(f, 1, start_col=5000)
     assert out.startswith("…") and out.endswith("fim")
     assert len(out) == _MAX_LINE_CHARS + 1
+
+
+def test_addon_source_ref_is_not_part_of_the_identity():
+    # Depois de atualizar o add-on, o mesmo achado do código-fonte não pode aparecer como resolvido e novo.
+    from .conftest import make_finding
+
+    old = make_finding(component="esphome", file="esphome/home-assistant-addon@2026.11.1:esphome/config.yaml")
+    new = make_finding(component="esphome", file="esphome/home-assistant-addon@2026.11.2:esphome/config.yaml")
+    other = make_finding(component="esphome", file="esphome/home-assistant-addon@2026.11.2:esphome/build.yaml")
+    assert old.fingerprint == new.fingerprint != other.fingerprint
+    # Imagens ("registro/imagem:versão") continuam com a versão: imagem nova é outro conjunto de CVEs.
+    img1 = make_finding(component="esphome", file="ghcr.io/esphome/esphome-hassio:2026.11.1")
+    img2 = make_finding(component="esphome", file="ghcr.io/esphome/esphome-hassio:2026.11.2")
+    assert img1.fingerprint != img2.fingerprint
+
+
+def test_ignore_entry_with_the_old_identity_still_applies():
+    import hashlib
+
+    from auditor.allowlist import entry_matches
+    from auditor.config import AllowlistEntry
+
+    from .conftest import make_finding
+
+    f = make_finding(component="esphome", file="esphome/home-assistant-addon@2026.11.2:esphome/config.yaml")
+    legacy = f._identity(f.file)
+    assert legacy != f.fingerprint and len(legacy) == len(hashlib.sha256().hexdigest()[:24])
+    assert entry_matches(AllowlistEntry(component="*", rule="*", reason="x", fingerprint=legacy), f)
+    assert entry_matches(AllowlistEntry(component="*", rule="*", reason="x", fingerprints=frozenset({legacy})), f)
+    assert not entry_matches(AllowlistEntry(component="*", rule="*", reason="x", fingerprint="0" * 24), f)

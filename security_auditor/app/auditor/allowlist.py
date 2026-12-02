@@ -16,9 +16,9 @@ def _match(pattern: str, value: str | None) -> bool:
 
 
 def entry_matches(entry: AllowlistEntry, finding: Finding) -> bool:
-    if entry.fingerprint and entry.fingerprint != finding.fingerprint:
+    if entry.fingerprint and entry.fingerprint not in finding.fingerprints:
         return False
-    if entry.fingerprints and finding.fingerprint not in entry.fingerprints:
+    if entry.fingerprints and not entry.fingerprints & finding.fingerprints:
         return False
     if entry.severities and finding.severity.key not in entry.severities:
         return False

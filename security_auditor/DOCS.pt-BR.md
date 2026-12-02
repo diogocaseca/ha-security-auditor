@@ -242,10 +242,12 @@ nem vai para o relatório), arquivos que não deveriam estar públicos:
 | `auditor.www.config-ha` | `configuration.yaml`, `automations.yaml`, `known_devices.yaml` e outros da configuração | Alta |
 | `auditor.www.log` | logs (`.log`, `.log.1`…) | Média |
 | `auditor.www.copia` | cópias esquecidas (`.bak`, `.old`, `.orig`, `.swp`, `~`) | Média |
-| `auditor.www.yaml` | outros arquivos YAML | Média |
+| `auditor.www.yaml` | outros arquivos YAML | Baixa |
 
 O achado fica no componente dono da pasta (card, integração ou `www`) e mostra o endereço `/local/…`.
-Links simbólicos não são seguidos, e cada componente gera no máximo 30 desses achados.
+Links simbólicos não são seguidos, e cada componente gera no máximo 30 desses achados. Arquivos de
+cards que a integridade confirmou iguais aos de uma release oficial (um `secrets.yaml` de exemplo em
+`dist/`, o `.zip` da release) ficam de fora: são do autor e já estão públicos no GitHub.
 
 ### Outros add-ons (via API do Supervisor)
 

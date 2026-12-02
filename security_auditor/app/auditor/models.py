@@ -60,6 +60,9 @@ class ComponentType:
 
 
 _WS = re.compile(r"\s+")
+# Código-fonte de add-on: "dono/repo@ref:caminho". O ref (tag da versão) muda a cada atualização; sem tirá-lo
+# da identidade, o mesmo achado aparecia como resolvido e novo depois de atualizar o add-on.
+_SOURCE_REF = re.compile(r"^([\w.-]+/[\w.-]+)@[^:/]+:")
 
 
 def en_text(title: str, explanation: str, recommendation: str, snippet: str | None = None) -> dict[str, str]:
@@ -106,6 +109,15 @@ class Finding:
         Não usa o número da linha: se o código só mudar de lugar, o achado
         continua sendo o mesmo. Usa o trecho normalizado (sem espaços).
         """
+        return self._identity(_SOURCE_REF.sub(r"\1:", self.file or ""))
+
+    @property
+    def fingerprints(self) -> frozenset[str]:
+        """A identidade atual e a de antes da 0.36.1 (com o ref do código-fonte do add-on no arquivo), para a
+        lista de ignorados continuar valendo para quem ignorou um achado assim."""
+        return frozenset({self.fingerprint, self._identity(self.file or "")})
+
+    def _identity(self, file: str) -> str:
         # "chave_estavel": a chave já identifica o achado e o trecho muda sozinho (ex.: a contagem de
         # vulnerabilidades de uma imagem); usar o trecho faria o mesmo achado parecer novo a cada rodada.
         snippet_norm = "" if self.extra.get("chave_estavel") else _WS.sub("", self.snippet or "")
@@ -114,7 +126,7 @@ class Finding:
                 self.component_type,
                 self.component,
                 self.rule_id,
-                self.file or "",
+                file,
                 hashlib.sha256(snippet_norm.encode()).hexdigest()[:16],
                 str(self.extra.get("fingerprint_key", "")),
             ]
