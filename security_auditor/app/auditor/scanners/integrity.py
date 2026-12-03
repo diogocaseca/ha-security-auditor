@@ -100,6 +100,21 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+_CHANGED = Bi("não verificada: atualizado durante a varredura (a verificação de instalações compara de novo)",
+              "not verified: updated during the scan (the install check compares it again)")
+
+
+def _unless_changed(ctx: ScanContext, comp: Component, found: list[Finding], status: Bi) -> tuple[list[Finding], Bi]:
+    """Componente atualizado no meio da varredura: os arquivos já são da versão nova e o registro do HACS, lido
+    no início, da antiga. A comparação daria "arquivo diferente da release" (Alta) por engano; os achados saem,
+    e a verificação de instalações, que roda logo depois, compara com a versão nova."""
+    if not ctx.changed_since_inventory(comp):
+        return found, status
+    _LOGGER.info("Integridade de %s descartada: os arquivos mudaram durante a varredura", comp.name)
+    ctx.official_files.difference_update({f for f in ctx.official_files if f.startswith(f"{comp.rel_path}/")})
+    return [], _CHANGED
+
+
 class IntegrityScanner:
     name = "integridade"
 
@@ -110,17 +125,19 @@ class IntegrityScanner:
             if n:
                 await ctx.pause()
             ctx.set_progress(self.name, comp.name)
+            found: list[Finding] = []
             try:
                 found, status = await self._check(ctx, inv, comp)
-                findings.extend(found)
             except NotVerifiableError as err:
                 status = Bi(f"não verificada: {err}", f"not verified: {err.en}")
-                findings.append(_not_verified(comp, str(err), err.en))
+                found = [_not_verified(comp, str(err), err.en)]
             except (HttpError, EgressDeniedError, DownloadTooLargeError, UnsafeArchiveError,
                     aiohttp.ClientError, TimeoutError, OSError, json.JSONDecodeError) as err:
                 reason, reason_en = _describe_error(err)
                 status = Bi(f"não verificada: {reason}", f"not verified: {reason_en}")
-                findings.append(_not_verified(comp, reason, reason_en))
+                found = [_not_verified(comp, reason, reason_en)]
+            found, status = _unless_changed(ctx, comp, found, status)
+            findings.extend(found)
             ctx.register_component(comp.component_type, comp.name, integridade=str(status),
                                    integridade_en=english(status))
         for comp in inv.frontend:
@@ -129,6 +146,7 @@ class IntegrityScanner:
             await ctx.pause()
             ctx.set_progress(self.name, comp.name)
             found, status = await self._check_card(ctx, comp)
+            found, status = _unless_changed(ctx, comp, found, status)
             findings.extend(found)
             ctx.register_component(comp.component_type, comp.name, integridade=str(status),
                                    integridade_en=english(status))

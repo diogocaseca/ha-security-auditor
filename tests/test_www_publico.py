@@ -202,3 +202,28 @@ def test_compare_card_reports_official_files(tmp_path):
     found = compare_card(comp, sources, "1.0", "dono/remote", lambda a, b: "", official)
     assert official == {"www/community/remote/remote.js", "www/community/remote/remotes/secrets.yaml"}
     assert [f.file for f in found] == ["www/community/remote/meu.yaml"]  # extra: não é oficial
+
+
+def test_integrity_is_discarded_when_component_changes_mid_scan(tmp_path, paths, masker):
+    # Card atualizado pelo HACS enquanto a varredura completa rodava: os arquivos já são da versão nova e o
+    # registro lido no início, da antiga. A comparação daria "arquivo diferente da release" (Alta) por engano.
+    import os
+
+    from auditor.i18n import Bi
+    from auditor.net import SafeHttpClient
+    from auditor.scanners.base import ScanContext
+    from auditor.scanners.integrity import _unless_changed
+
+    card = _write(paths.config_dir / "www" / "community" / "card" / "card.js", "v1")
+    ctx = ScanContext(paths=paths, options=Options(), http=SafeHttpClient(), supervisor=None, storage=None,
+                      masker=masker, workdir=tmp_path, scan_id="t")
+    comp = next(c for c in ctx.inventory().frontend if c.name == "card")
+    alarm = [make_finding(component="card", rule_id="auditor.integridade.card-alterado")]
+    ok = Bi("verificada contra dono/card@1.0", "verified against dono/card@1.0")
+    assert _unless_changed(ctx, comp, alarm, ok) == (alarm, ok)  # nada mudou: o resultado fica
+    ctx.official_files.add("www/community/card/card.js")
+    card.write_text("v2 maior")
+    os.utime(card, ns=(1, 1))
+    found, status = _unless_changed(ctx, comp, alarm, ok)
+    assert found == [] and str(status).startswith("não verificada: atualizado durante a varredura")
+    assert "www/community/card/card.js" not in ctx.official_files

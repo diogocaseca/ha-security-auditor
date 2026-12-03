@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.36.2
+
+- **Sem falso "arquivo diferente da release oficial" para o que foi atualizado durante a varredura
+  completa**: o registro do HACS é lido no início, e uma atualização feita no meio da varredura (que leva
+  cerca de duas horas) deixava arquivos novos comparados com a versão antiga, gerando achados Altos que a
+  verificação de instalações resolvia minutos depois. Agora, se os arquivos do componente mudaram depois do
+  inventário, a integridade dele fica "não verificada: atualizado durante a varredura" e a verificação de
+  instalações faz a comparação logo em seguida.
+
 ## 0.36.1
 
 - **Arquivos públicos em `/local` sem falso alarme para arquivos do autor**: um card que publica exemplos

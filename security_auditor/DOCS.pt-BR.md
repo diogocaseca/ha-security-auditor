@@ -454,6 +454,10 @@ O que saber:
 - Arquivos de `www/` fora de `community/` não são vigiados (mudam muito, ex.: fotos de câmera); a
   varredura completa continua verificando-os. Uma pasta `www/<nome>` ligada a uma integração é
   analisada de novo junto com ela quando a integração é atualizada.
+- Um componente atualizado **durante** uma varredura completa fica "não verificada: atualizado durante a
+  varredura" na integridade dessa varredura: comparar arquivos novos com a versão antiga do registro daria
+  "arquivo diferente da release" por engano. A verificação de instalações compara de novo assim que a
+  varredura termina.
 - Componentes ignorados com **Ignorar…** na linha deles não são varridos nem avisados; os
   tirados da tabela com **Excluir…** também não, enquanto os arquivos continuarem iguais (veja a
   [lista de ignorados](#lista-de-ignorados-e-allowlist)).

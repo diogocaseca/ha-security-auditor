@@ -446,6 +446,9 @@ What to know:
 - Files in `www/` outside `community/` are not watched (they change often, e.g. camera snapshots);
   the full scan still checks them. A `www/<name>` folder linked to an integration is analysed again
   together with it when the integration is updated.
+- A component updated **during** a full scan shows "not verified: updated during the scan" in that scan's
+  integrity: comparing new files with the old version in the registry would report "file differs from the
+  release" by mistake. The install check compares it again as soon as the scan ends.
 - Components ignored with **Ignore…** on their row are not scanned or notified; the ones removed
   with **Remove…** are not either, as long as their files stay the same (see
   [Ignore list](#ignore-list-and-allowlist)).

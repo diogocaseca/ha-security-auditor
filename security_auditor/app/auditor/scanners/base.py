@@ -107,6 +107,18 @@ class ScanContext:
                 self.logger.info("Componente excluído %s não está mais instalado: exclusão apagada", name)
 
     _inventory: Any = None
+    _prints: dict[tuple[str, str], str | None] = field(default_factory=dict)
+
+    def changed_since_inventory(self, comp: Any) -> bool:
+        """True se os arquivos do componente mudaram depois do inventário (atualização no meio da varredura).
+
+        Comparar com a release nesse estado dá falso alarme: os arquivos já são da versão nova, e o registro
+        do HACS lido no início ainda é da antiga. A verificação de instalações compara de novo logo depois.
+        """
+        from ..watcher import component_fingerprint
+
+        before = self._prints.get((comp.component_type, comp.name))
+        return before is not None and component_fingerprint(comp.component_type, comp.path) != before
 
     def inventory(self) -> Any:
         """Inventário de /config, calculado uma vez por varredura e compartilhado."""
@@ -117,9 +129,11 @@ class ScanContext:
             inv = discover(self.paths.config_dir)
             for ctype, comps in (("integracao", inv.integrations), ("frontend", inv.frontend)):
                 self.forget_missing_excluded(ctype, {c.name for c in comps})
+            for c in inv.components:
+                self._prints[(c.component_type, c.name)] = component_fingerprint(c.component_type, c.path)
             keep = lambda c: (self.wants(c.component_type, c.name)  # noqa: E731
                               and not self.is_excluded(c.component_type, c.name,
-                                                       component_fingerprint(c.component_type, c.path))
+                                                       self._prints[(c.component_type, c.name)])
                               and not self.skipped(c.component_type, c.name, **c.metadata()))
             inv.integrations = [c for c in inv.integrations if keep(c)]
             inv.frontend = [c for c in inv.frontend if keep(c)]
