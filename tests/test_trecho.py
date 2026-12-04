@@ -50,3 +50,19 @@ def test_ignore_entry_with_the_old_identity_still_applies():
     assert entry_matches(AllowlistEntry(component="*", rule="*", reason="x", fingerprint=legacy), f)
     assert entry_matches(AllowlistEntry(component="*", rule="*", reason="x", fingerprints=frozenset({legacy})), f)
     assert not entry_matches(AllowlistEntry(component="*", rule="*", reason="x", fingerprint="0" * 24), f)
+
+
+def test_incomplete_analysis_identity_ignores_the_error_type(tmp_path):
+    # Timeout numa rodada, falta de memória na outra: é o mesmo arquivo analisado só em parte.
+    from auditor.scanners.static import _incomplete_finding
+
+    card = tmp_path / "card.js"
+    card.write_text("x\n" * 20)
+    comp = type("C", (), {"name": "ha-diorama", "component_type": "frontend"})
+    rel = "www/community/ha-diorama/card.js"
+    errors = [{"tipo": "Timeout", "linha": None, "mensagem": ""},
+              {"tipo": "Out of memory", "linha": 1, "mensagem": ""},
+              {"tipo": "PartialParsing", "linha": 14, "mensagem": ""}]
+    prints = {_incomplete_finding(comp, rel, card, e).fingerprint for e in errors}
+    assert len(prints) == 1
+    assert _incomplete_finding(comp, "www/community/ha-diorama/outro.js", card, errors[0]).fingerprint not in prints

@@ -596,7 +596,9 @@ def _incomplete_finding(comp: Any, rel: str, path: Path, err: dict[str, Any], me
         line=line,
         snippet=read_snippet(path, line, line) if line else None,
         source="semgrep",
-        extra={"fingerprint_key": kind, "chave_estavel": True},
+        # Identidade = o arquivo. O tipo do erro (Timeout, falta de memória, erro de sintaxe) muda de uma rodada
+        # para outra conforme a carga da máquina; com ele na identidade, o mesmo achado aparecia como resolvido e novo.
+        extra={"fingerprint_key": "incompleta", "chave_estavel": True, "erro": kind},
     )
 
 

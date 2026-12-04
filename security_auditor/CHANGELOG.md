@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.36.3
+
+- **"Arquivo analisado só em parte" não aparece mais como resolvido e novo a cada varredura**: o tipo do
+  erro do Semgrep (Timeout, falta de memória, erro de sintaxe) muda de uma rodada para outra conforme a
+  carga da máquina e fazia parte da identidade do achado. Agora a identidade é só o arquivo; o tipo do erro
+  continua na explicação. Na primeira varredura depois desta versão, esses achados (todos Informativos)
+  mudam de identidade uma vez.
+
 ## 0.36.2
 
 - **Sem falso "arquivo diferente da release oficial" para o que foi atualizado durante a varredura
