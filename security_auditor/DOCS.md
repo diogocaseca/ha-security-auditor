@@ -81,9 +81,12 @@ The page has the tabs **Components**, **Scan history** and **Blocklist**. In the
   ignored and opens the [ignore list](#ignore-list-and-allowlist) in its own view;
 - the **Scan history** tab, with status, duration and totals of each scan, 10 per page (click the
   date to open that report). The last `report_retention` scans are kept (default 10, up to 100);
-- the **Export JSON** button, which downloads in a single file the last full scan and every check run after
-  it until the export (partial, cancelled or failed ones), newest first. The last full scan is never
-  removed by the history cleanup;
+- the **Export JSON** button, which downloads the last full scan. To export other checks, tick them in
+  the **Scan history** tab: each row has a checkbox, the header one selects the whole page and **Select
+  all N** selects every page. With something ticked, the button becomes **Export selected (N)** and
+  downloads those checks in a single file, newest first (up to 200; **Clear selection** goes back to the
+  last full scan). The selection survives page changes in the history while the browser tab stays open.
+  The last full scan is never removed by the history cleanup;
 - the **System / Light / Dark** theme selector;
 - the **EN | PT** language selector (English is the default). The choice is stored in the add-on
   and applies to any browser, including the HA mobile app. Findings also show in the chosen
@@ -790,7 +793,7 @@ Everything lives in the add-on's `/data` (included in the add-on backups):
 - `auditor.db` (SQLite): scan history, ignore list, personal blocklist, interface preferences
   (language), add-on statistics (30 days), traffic spikes, the AI answers about
   hosts, the components removed from the table and the discovery date of each component and finding;
-- `reports/*.json`: the last `report_retention` reports, the same as the Export JSON button;
+- `reports/*.json`: the last `report_retention` reports, the same ones the Scan history lists;
 - `cache/`: reference code from GitHub (integrity and add-ons), Trivy's database, pip-audit's cache
   and the community blocklist (`lista_comunitaria.json`).
 

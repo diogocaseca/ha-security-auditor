@@ -52,6 +52,7 @@ MAX_FINGERPRINTS = 5000  # achados guardados num item de "ignorar níveis"
 MAX_BLOCKLIST_ITEMS = 1000
 _BLOCKLIST_FIELDS = ("id", "tipo", "github", "nome", "imagem", "versoes", "nivel", "categoria", "motivo")
 HISTORY_PAGE_SIZE = 10
+MAX_EXPORT = 200  # verificações por exportação (os ids vão na URL; report_retention vai até 100)
 _SEVERITY_KEYS = [s.key for s in sorted(Severity, reverse=True)]
 
 
@@ -237,7 +238,8 @@ def create_app(
             viewing_latest=result is None or result.scan_id == latest_id,
             ignored=ignored,
             config_allowlist=config_allowlist,
-            history_page={"page": page, "pages": pages, "total": total, "scan": scan_id},
+            history_page={"page": page, "pages": pages, "total": total, "scan": scan_id,
+                          "ids": await asyncio.to_thread(storage.scan_ids)},
             blocklist=blocklist,
             lang=lang,
             ai={"label": ai["label"], "modelo": ai["modelo"]} if ai else None,
@@ -545,15 +547,28 @@ def create_app(
         return resp
 
     async def export(request: web.Request) -> web.StreamResponse:
-        """A última varredura completa e todas as verificações feitas depois dela, até agora, num JSON só."""
-        results = await asyncio.to_thread(storage.load_since_last_full)
-        if not results:
-            raise web.HTTPNotFound(text="Nenhuma varredura concluída ainda")
+        """Sem ``scan``: a última varredura completa. Com ``?scan=…&scan=…`` (as selecionadas no Histórico de
+        verificações): essas, da mais nova para a mais antiga, num JSON só."""
+        chosen = list(dict.fromkeys(request.query.getall("scan", [])))
+        if len(chosen) > MAX_EXPORT:
+            raise web.HTTPBadRequest(text=f"No máximo {MAX_EXPORT} verificações por exportação")
+        if chosen:
+            loaded = await asyncio.to_thread(lambda: [storage.load_scan(i) for i in chosen])
+            results = sorted((r for r in loaded if r is not None), key=lambda r: r.scan_id, reverse=True)
+            if not results:
+                raise web.HTTPNotFound(text="Nenhuma das verificações selecionadas foi encontrada")
+            name = f"security-auditor-{results[0].scan_id}-selecionadas-{len(results)}.json"
+        else:
+            scan_id = await asyncio.to_thread(storage.latest_full_id)
+            full = await asyncio.to_thread(storage.load_scan, scan_id) if scan_id else None
+            if full is None:
+                raise web.HTTPNotFound(text="Nenhuma varredura concluída ainda")
+            results = [full]
+            name = f"security-auditor-{full.scan_id}-{full.kind}.json"
         now = datetime.now(UTC).isoformat(timespec="seconds")
         text = await asyncio.to_thread(export_json, results, now, __version__)
         resp = web.Response(text=text, content_type="application/json", charset="utf-8")
-        resp.headers["Content-Disposition"] = (f'attachment; filename="security-auditor-{results[0].scan_id}'
-                                               f'-desde-a-completa-{len(results)}.json"')
+        resp.headers["Content-Disposition"] = f'attachment; filename="{name}"'
         return resp
 
     async def scans(request: web.Request) -> web.Response:

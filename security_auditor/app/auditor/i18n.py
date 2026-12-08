@@ -169,6 +169,8 @@ class Translator:
 
 # Textos usados pelo app.js (passados para a página como JSON).
 JS_KEYS = (
+    "{n} selecionada(s) para exportar", "Exportar selecionadas ({n})", "Exportar JSON",
+    "As verificações marcadas no Histórico, num JSON só",
     "Ignorar selecionados ({n})…", "Os {n} domínios selecionados: {lista}", "Ignorar domínios selecionados",
     "Ignorar achados selecionados",
     "{n} achado(s) selecionado(s) de {nome}. Achados iguais continuam escondidos; achados novos continuam aparecendo.",
@@ -225,8 +227,17 @@ EN: dict[str, str] = {
     " (todo dia às {hora})": " (daily at {hora})",
     "Agendamento desativado": "Scheduling disabled",
     "Exportar JSON": "Export JSON",
-    "A última varredura completa e todas as verificações depois dela, num JSON só":
-        "The last full scan and every check run after it, in a single JSON",
+    "A última varredura completa. Para exportar outras, selecione-as no Histórico de verificações.":
+        "The last full scan. To export other checks, select them in the Scan history.",
+    "As verificações marcadas no Histórico, num JSON só": "The checks selected in the Scan history, in a single JSON",
+    "{n} selecionada(s) para exportar": "{n} selected for export",
+    "Exportar selecionadas ({n})": "Export selected ({n})",
+    "Marque as verificações que quer levar no Exportar JSON; sem nenhuma marcada, ele exporta a última varredura completa.":
+        "Tick the checks you want in Export JSON; with none ticked, it exports the last full scan.",
+    "Selecionar todas as {n}": "Select all {n}",
+    "Limpar seleção": "Clear selection",
+    "Selecionar todas desta página": "Select all on this page",
+    "Exportar a verificação de {d}": "Export the check from {d}",
     "Varrer agora": "Scan now",
     "Cancelando…": "Cancelling…",
     "Cancelar varredura": "Cancel scan",

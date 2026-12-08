@@ -86,10 +86,13 @@ frontend, add-ons etc. Os **componentes mais novos vêm primeiro**: a tabela é 
 - a aba **Histórico de verificações**, com status, duração e totais de cada verificação, 10 por
   página (clique na data para abrir aquele relatório). Ficam guardadas as últimas
   `report_retention` verificações (padrão 10, até 100);
-- o botão **Exportar JSON**, que baixa num arquivo só a última varredura completa e todas as
-  verificações feitas depois dela até o momento da exportação (parciais, canceladas ou com
-  erro), da mais nova para a mais antiga. A última varredura completa nunca é apagada pela limpeza do
-  histórico;
+- o botão **Exportar JSON**, que baixa a última varredura completa. Para exportar outras verificações,
+  marque-as na aba **Histórico de verificações**: cada linha tem uma caixa de seleção, a do cabeçalho
+  seleciona a página inteira e **Selecionar todas as N** seleciona todas as páginas. Com algo marcado, o
+  botão vira **Exportar selecionadas (N)** e baixa essas verificações num arquivo só, da mais nova para a
+  mais antiga (até 200; **Limpar seleção** volta para a última completa). A seleção continua ao trocar de
+  página no histórico enquanto a aba do navegador estiver aberta. A última varredura completa nunca é
+  apagada pela limpeza do histórico;
 - o seletor de tema **Sistema / Claro / Escuro**;
 - o seletor de idioma **EN | PT** (inglês é o padrão). A escolha fica guardada no add-on e
   vale em qualquer navegador. Os achados também aparecem no idioma escolhido (relatórios
@@ -801,7 +804,7 @@ Tudo fica em `/data` do add-on (incluído nos backups do add-on):
 - `auditor.db` (SQLite): histórico de varreduras, lista de ignorados, lista negra pessoal da tela, estatísticas dos add-ons (30 dias), picos de
   tráfego, as respostas da IA sobre hosts, os componentes excluídos da tabela e a data de descoberta de cada
   componente e achado;
-- `reports/*.json`: os últimos `report_retention` relatórios, os mesmos do botão Exportar JSON;
+- `reports/*.json`: os últimos `report_retention` relatórios, os mesmos que o Histórico de verificações lista;
 - `cache/`: código de referência do GitHub (integridade e add-ons), base do Trivy, cache do
   pip-audit e a lista negra comunitária (`lista_comunitaria.json`).
 

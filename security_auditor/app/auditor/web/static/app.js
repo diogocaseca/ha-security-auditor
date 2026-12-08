@@ -541,6 +541,57 @@
     if (chosen.length && state.component) openDialog({ kind: "selected", name: state.component, chosen });
   });
 
+  // Histórico de verificações: as marcadas vão no "Exportar JSON"; sem nenhuma, ele exporta a última
+  // varredura completa. A seleção sobrevive à troca de página do histórico (sessionStorage).
+  const exportLink = document.getElementById("export-json");
+  const historyTools = document.getElementById("history-tools");
+  const historyAll = document.getElementById("history-select-all");
+  const historyBoxes = () => Array.from(document.querySelectorAll(".history-select"));
+  const HISTORY_KEY = "security-auditor-export";
+  const allIds = (historyTools?.dataset.all || "").split(" ").filter(Boolean);
+  let picked = new Set();
+  try { picked = new Set(JSON.parse(sessionStorage.getItem(HISTORY_KEY) || "[]")); } catch (e) { picked = new Set(); }
+  if (allIds.length) picked = new Set([...picked].filter((id) => allIds.includes(id))); // apagadas saem
+  function syncHistory() {
+    try { sessionStorage.setItem(HISTORY_KEY, JSON.stringify([...picked])); } catch (e) { /* sem armazenamento */ }
+    const boxes = historyBoxes();
+    boxes.forEach((b) => { b.checked = picked.has(b.value); });
+    if (historyAll) {
+      const n = boxes.filter((b) => b.checked).length;
+      historyAll.checked = boxes.length > 0 && n === boxes.length;
+      historyAll.indeterminate = n > 0 && n < boxes.length;
+    }
+    const count = document.getElementById("history-count");
+    if (count) count.textContent = picked.size ? T("{n} selecionada(s) para exportar", { n: picked.size }) : "";
+    const clear = document.getElementById("history-clear");
+    if (clear) clear.hidden = picked.size === 0;
+    const pages = document.getElementById("history-select-pages");
+    if (pages) pages.hidden = allIds.length > 0 && allIds.every((id) => picked.has(id));
+    if (exportLink) {
+      const ids = [...picked].sort().reverse();
+      exportLink.href = ids.length
+        ? exportLink.dataset.href + "?" + ids.map((id) => "scan=" + encodeURIComponent(id)).join("&")
+        : exportLink.dataset.href;
+      exportLink.textContent = ids.length ? T("Exportar selecionadas ({n})", { n: ids.length }) : T("Exportar JSON");
+      exportLink.title = ids.length ? T("As verificações marcadas no Histórico, num JSON só") : exportLink.dataset.title;
+    }
+  }
+  historyAll?.addEventListener("change", () => {
+    historyBoxes().forEach((b) => { if (historyAll.checked) picked.add(b.value); else picked.delete(b.value); });
+    syncHistory();
+  });
+  document.getElementById("history-table")?.addEventListener("change", (ev) => {
+    if (!ev.target.classList.contains("history-select")) return;
+    if (ev.target.checked) picked.add(ev.target.value); else picked.delete(ev.target.value);
+    syncHistory();
+  });
+  document.getElementById("history-select-pages")?.addEventListener("click", () => {
+    allIds.forEach((id) => picked.add(id));
+    syncHistory();
+  });
+  document.getElementById("history-clear")?.addEventListener("click", () => { picked.clear(); syncHistory(); });
+  syncHistory();
+
   // Tela de achados de um componente: botão único que ignora os achados atuais dele por nível.
   document.getElementById("ignore-view-levels")?.addEventListener("click", () => {
     if (state.component) openDialog({ kind: "findings", name: state.component });

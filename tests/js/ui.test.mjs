@@ -163,3 +163,34 @@ test("componente: Ignorar tira da varredura e Ignorar achados usa a foto dos atu
   assert.equal(body.achados_atuais, true);
   assert.deepEqual(body.severities, ["low"]);
 });
+
+test("histórico: sem seleção exporta a completa; marcadas vão no Exportar JSON", () => {
+  const p = open("?ver=historico");
+  const link = p.$("#export-json");
+  assert.equal(link.getAttribute("href"), "api/export.json");
+  assert.equal(link.textContent.trim(), "Exportar JSON");
+  const boxes = p.$$(".history-select");
+  assert.equal(boxes.length, 3);
+  boxes[1].checked = true;
+  boxes[1].dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  assert.equal(link.getAttribute("href"), "api/export.json?scan=20261117T100000000000Z");
+  assert.equal(link.textContent, "Exportar selecionadas (1)");
+  const all = p.$("#history-select-all");
+  assert.equal(all.indeterminate, true);
+  all.checked = true;
+  all.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  assert.ok(boxes.every((b) => b.checked));
+  assert.equal(link.getAttribute("href"),
+    "api/export.json?scan=20261118T100000000000Z&scan=20261117T100000000000Z&scan=20261116T100000000000Z");
+  // Todas as páginas: entram as que não estão nesta página.
+  p.$("#history-select-pages").click();
+  assert.equal(link.textContent, "Exportar selecionadas (5)");
+  assert.ok(link.getAttribute("href").includes("scan=20261101T100000000000Z"));
+  assert.equal(p.$("#history-select-pages").hidden, true);
+  p.$("#history-clear").click();
+  assert.ok(boxes.every((b) => !b.checked));
+  assert.equal(link.getAttribute("href"), "api/export.json");
+  assert.equal(link.textContent, "Exportar JSON");
+  assert.equal(p.$("#history-clear").hidden, true);
+  assert.deepEqual(p.errors, []);
+});

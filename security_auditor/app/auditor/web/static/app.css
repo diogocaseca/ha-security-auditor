@@ -280,6 +280,9 @@ body:not(.view-history) #history { display: none; }
 body.view-history main > :not(#history):not(.tabs) { display: none; }
 
 /* Paginação do histórico */
+.history-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 0; margin: 4px 0 8px; }
+th.select-col, td.select-col { width: 28px; padding-right: 0; }
+.select-col input { cursor: pointer; margin: 0; }
 .pager { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin-top: 12px; }
 .pager-link, .pager-current { min-width: 32px; text-align: center; padding: 4px 8px; border-radius: 6px; }
 .pager-link { color: var(--accent); text-decoration: none; }

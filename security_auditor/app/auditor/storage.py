@@ -393,19 +393,19 @@ class Storage:
         except (FileNotFoundError, ValueError, KeyError, json.JSONDecodeError):
             return None
 
-    def load_since_last_full(self) -> list[ScanResult]:
-        """A última varredura completa concluída e todas as verificações feitas depois dela (parciais,
-        canceladas ou com erro), da mais nova para a mais antiga. Sem varredura completa, todas as guardadas."""
+    def latest_full_id(self) -> str | None:
+        """A última varredura completa concluída; sem nenhuma, a última concluída de qualquer tipo."""
         with self._conn() as conn:
             row = conn.execute(
                 "SELECT scan_id FROM scans WHERE kind = 'completa' AND status = 'concluida' "
                 "ORDER BY scan_id DESC LIMIT 1"
             ).fetchone()
-            since = row["scan_id"] if row else ""
-            ids = [r["scan_id"] for r in conn.execute(
-                "SELECT scan_id FROM scans WHERE scan_id >= ? ORDER BY scan_id DESC", (since,)
-            ).fetchall()]
-        return [r for r in (self.load_scan(i) for i in ids) if r is not None]
+        return row["scan_id"] if row else self.latest_completed_id()
+
+    def scan_ids(self) -> list[str]:
+        """Todas as verificações guardadas, da mais nova para a mais antiga."""
+        with self._conn() as conn:
+            return [r["scan_id"] for r in conn.execute("SELECT scan_id FROM scans ORDER BY scan_id DESC").fetchall()]
 
     def load_latest(self) -> ScanResult | None:
         scan_id = self.latest_completed_id()

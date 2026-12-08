@@ -9,7 +9,7 @@ from auditor.engine import ScanEngine
 from auditor.models import Severity
 from auditor.net import SafeHttpClient
 from auditor.scheduler import Scheduler
-from auditor.web import CSRF_HEADER, create_app
+from auditor.web import CSRF_HEADER, MAX_EXPORT, create_app
 
 from .conftest import make_finding
 
@@ -133,22 +133,42 @@ async def test_web_report_json_and_download(web_client):
     assert (await client.get("/api/report.json?scan=../../etc")).status == 404
 
 
-async def test_web_export_from_last_full_scan_until_now(aiohttp_client, paths, storage, masker):
+async def test_web_export_last_full_scan_or_the_selected(aiohttp_client, paths, storage, masker):
     engine = _engine(paths, storage, masker, Options(), [FakeScanner([make_finding()])])
     older = await engine.run()
     full = await engine.run()
     later = await engine.run()
-    with storage._conn() as conn:  # a última vira uma verificação de DNS, feita depois da completa
-        conn.execute("UPDATE scans SET kind = 'dns' WHERE scan_id = ?", (later.scan_id,))
+    with storage._conn() as conn:  # a última vira uma verificação parcial, feita depois da completa
+        conn.execute("UPDATE scans SET kind = 'parcial' WHERE scan_id = ?", (later.scan_id,))
     app = create_app(storage, Scheduler(engine.run, 0, False), engine.progress,
                      allowed_peers={ipaddress.ip_address("127.0.0.1")})
     client = await aiohttp_client(app)
+    # Sem seleção: só a última varredura completa.
     resp = await client.get("/api/export.json")
     assert resp.status == 200 and "attachment" in resp.headers["Content-Disposition"]
     data = await resp.json()
     assert data["formato"] == "security-auditor-exportacao"
-    assert [r["scan_id"] for r in data["relatorios"]] == [later.scan_id, full.scan_id]
-    assert older.scan_id not in resp.headers["Content-Disposition"]
+    assert [r["scan_id"] for r in data["relatorios"]] == [full.scan_id]
+    assert f"{full.scan_id}-completa.json" in resp.headers["Content-Disposition"]
+    # Selecionadas no histórico: essas, da mais nova para a mais antiga, sem repetir e sem as que não existem.
+    resp = await client.get(f"/api/export.json?scan={older.scan_id}&scan={later.scan_id}&scan={older.scan_id}"
+                            "&scan=../../etc&scan=20200101T000000000000Z")
+    assert resp.status == 200
+    data = await resp.json()
+    assert [r["scan_id"] for r in data["relatorios"]] == [later.scan_id, older.scan_id]
+    assert f"{later.scan_id}-selecionadas-2.json" in resp.headers["Content-Disposition"]
+    assert (await client.get("/api/export.json?scan=../../etc")).status == 404
+    many = "&".join(f"scan=2026010{i % 10}T{i:06}000000Z" for i in range(MAX_EXPORT + 1))
+    assert (await client.get("/api/export.json?" + many)).status == 400
+
+
+async def test_export_without_full_scan_uses_the_last_completed(paths, storage, masker):
+    engine = _engine(paths, storage, masker, Options(), [FakeScanner([make_finding()])])
+    only = await engine.run()
+    with storage._conn() as conn:
+        conn.execute("UPDATE scans SET kind = 'parcial' WHERE scan_id = ?", (only.scan_id,))
+    assert storage.latest_full_id() == only.scan_id
+    assert storage.scan_ids() == [only.scan_id]
 
 
 async def test_prune_keeps_last_full_scan(paths, storage, masker):

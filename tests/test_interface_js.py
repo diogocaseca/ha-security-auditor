@@ -56,8 +56,14 @@ def _page(result: ScanResult) -> str:
                {"id": 2, "component": "*", "rule": "auditor.integridade.*", "path": None, "fingerprint": None,
                 "severities": [], "title": None, "reason": "sem repositório", "created_at": "2026-11-18T10:00:00+00:00",
                 "skip": False, "fingerprints": []}]
+    history = [{"scan_id": f"2026111{d}T100000000000Z", "kind": "completa" if d == 8 else "parcial",
+                "status": "concluida", "started_at": f"2026-11-1{d}T10:00:00+00:00",
+                "finished_at": f"2026-11-1{d}T10:01:00+00:00", "counts": {}, "new_count": 0,
+                "targets": [{"nome": "x", "mudanca": "novo"}] if d != 8 else []} for d in (8, 7, 6)]
+    ids = [h["scan_id"] for h in history] + ["20261101T100000000000Z", "20261102T100000000000Z"]
     return render_html(result, status={},
-                       history=[], csrf_token="tok", lang="pt", ignored=ignored,
+                       history=history, csrf_token="tok", lang="pt", ignored=ignored,
+                       history_page={"page": 1, "pages": 2, "total": len(ids), "scan": None, "ids": ids},
                        ai={"label": "Claude", "modelo": "claude-opus-5-5"},
                        ai_answers={"pool.supportxmr.com": {"veredito": "malicioso", "explicacao": "x", "provedor": "claude",
                                                        "modelo": "claude-opus-5-5", "idioma": "pt", "data": "2026-11-18"}})

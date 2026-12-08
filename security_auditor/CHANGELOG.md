@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.37.0
+
+- **Exportar escolhendo as verificações**: o botão **Exportar JSON** agora baixa só a última varredura
+  completa. Para levar outras, marque-as no **Histórico de verificações**: cada linha ganhou uma caixa de
+  seleção, a do cabeçalho seleciona a página e **Selecionar todas as N** seleciona todas as páginas. Com
+  algo marcado, o botão vira **Exportar selecionadas (N)** e baixa as escolhidas num arquivo só, da mais
+  nova para a mais antiga. **Limpar seleção** volta para a última completa. A seleção continua ao trocar
+  de página no histórico.
+
 ## 0.36.4
 
 - **Achado que sumia porque o Semgrep não terminou o arquivo**: em arquivos grandes (bibliotecas

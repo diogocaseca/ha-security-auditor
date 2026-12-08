@@ -47,7 +47,9 @@
       {% endif %}
     </span>
     {% if result %}
-      <a class="btn btn-ghost" href="api/export.json" title="{{ _("A última varredura completa e todas as verificações depois dela, num JSON só") }}">{{ _("Exportar JSON") }}</a>
+      <a class="btn btn-ghost" id="export-json" href="api/export.json" data-href="api/export.json"
+         data-title="{{ _("A última varredura completa. Para exportar outras, selecione-as no Histórico de verificações.") }}"
+         title="{{ _("A última varredura completa. Para exportar outras, selecione-as no Histórico de verificações.") }}">{{ _("Exportar JSON") }}</a>
     {% endif %}
     <button class="btn btn-primary" id="scan-now" type="button" {% if status.running %}disabled{% endif %}>
       {{ _("Varrendo…") if status.running else _("Varrer agora") }}
@@ -390,14 +392,21 @@
     {% if history %}
       <p class="muted small">{{ _("Clique na data para abrir o relatório daquela verificação.") }}
         {{ _("{n} verificação guardada", n=history_page.total) if history_page.total == 1 else _("{n} verificações guardadas", n=history_page.total) }}
-        {{ _h("(o limite é a opção <code>report_retention</code>).") }}</p>
+        {{ _h("(o limite é a opção <code>report_retention</code>).") }}
+        {{ _("Marque as verificações que quer levar no Exportar JSON; sem nenhuma marcada, ele exporta a última varredura completa.") }}</p>
+      <div class="history-tools" id="history-tools" data-all="{{ history_page.ids | default([]) | join(' ') }}">
+        <span id="history-count" class="muted small" aria-live="polite"></span>
+        {% if history_page.pages > 1 %}<button class="btn btn-ghost btn-sm" id="history-select-pages" type="button">{{ _("Selecionar todas as {n}", n=history_page.total) }}</button>{% endif %}
+        <button class="btn btn-ghost btn-sm" id="history-clear" type="button" hidden>{{ _("Limpar seleção") }}</button>
+      </div>
       <div class="table-wrap">
-        <table>
-          <thead><tr><th>{{ _("Varredura") }}</th><th>{{ _("Status") }}</th><th class="num">{{ _("Duração") }}</th>
+        <table id="history-table">
+          <thead><tr><th class="select-col"><input type="checkbox" id="history-select-all" aria-label="{{ _('Selecionar todas desta página') }}" title="{{ _('Selecionar todas desta página') }}"></th><th>{{ _("Varredura") }}</th><th>{{ _("Status") }}</th><th class="num">{{ _("Duração") }}</th>
             {% for sev in severities %}<th class="num">{{ _(sev.label) }}</th>{% endfor %}<th class="num">{{ _("Novos") }}</th></tr></thead>
           <tbody>
             {% for h in history %}
               <tr{% if result and h.scan_id == result.scan_id %} class="current"{% endif %}>
+                <td class="select-col"><input type="checkbox" class="history-select" value="{{ h.scan_id }}" aria-label="{{ _('Exportar a verificação de {d}', d=(h.finished_at | dt)) }}"></td>
                 <td><a href="./?scan={{ h.scan_id }}">{{ h.finished_at | dt }}</a>
                   {% if h.kind == 'parcial' %}<div class="comp-meta">{{ _("Instalação/atualização:") }}
                     {% for t in h.targets %}{{ t.nome }} ({{ {'novo': _('novo'), 'atualizado': _('atualizado'), 'removido': _('removido')}.get(t.mudanca, t.mudanca) }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% elif h.kind == 'dns' %}<div class="comp-meta">{{ _("Verificação de DNS (versão antiga)") }}</div>{% endif %}</td>
