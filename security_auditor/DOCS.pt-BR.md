@@ -139,7 +139,11 @@ também são analisados. Quando o Bandit e o Semgrep apontam a mesma linha, fica
 
 Repetições da mesma regra no mesmo arquivo aparecem como **um** achado, com o número de
 ocorrências e as linhas; arquivos que o Semgrep não conseguiu analisar por completo ficam listados
-num achado por componente.
+num achado por componente. Em arquivos grandes, qual regra estoura o tempo varia com a carga da
+máquina. Por isso, quando o Semgrep não termina um arquivo e o componente não mudou desde a varredura
+anterior, os achados anteriores do Semgrep nesse arquivo continuam no relatório, com a nota "achado da
+varredura anterior". Sem isso, um achado e a cadeia que ele formava sumiam numa rodada e voltavam na
+seguinte.
 
 **Dependências.** Os `requirements` do `manifest.json` são auditados com o
 [pip-audit](https://pypi.org/project/pip-audit/) contra a base [OSV](https://osv.dev). Ele roda

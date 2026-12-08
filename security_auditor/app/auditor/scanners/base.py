@@ -138,7 +138,10 @@ class ScanContext:
             inv.integrations = [c for c in inv.integrations if keep(c)]
             inv.frontend = [c for c in inv.frontend if keep(c)]
             for comp in inv.components:
-                self.register_component(comp.component_type, comp.name, **comp.metadata())
+                # "impressao": foto dos arquivos (nome, tamanho, data), para saber na próxima varredura se o
+                # componente mudou. Não aparece na interface.
+                self.register_component(comp.component_type, comp.name, **comp.metadata(),
+                                        impressao=self._prints.get((comp.component_type, comp.name)))
             self._inventory = inv
         return self._inventory
 

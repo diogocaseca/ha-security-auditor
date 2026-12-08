@@ -133,7 +133,10 @@ too. When Bandit and Semgrep flag the same line, only one finding is kept.
 
 Repeated hits of the same rule in the same file show up as **one** finding, with the number of
 occurrences and their lines; files Semgrep could not fully analyse are listed in one finding per
-component.
+component. In large files, which rule runs out of time depends on the machine's load. So when Semgrep
+does not finish a file and the component has not changed since the previous scan, the previous Semgrep
+findings in that file stay in the report, with the note "finding from the previous scan". Without this,
+a finding and the chain it formed disappeared in one scan and came back in the next.
 
 **Dependencies.** The `requirements` in `manifest.json` are audited with
 [pip-audit](https://pypi.org/project/pip-audit/) against the [OSV](https://osv.dev) database. It

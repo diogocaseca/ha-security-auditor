@@ -195,6 +195,7 @@ class ScanEngine:
         result.findings.extend(kept)
 
     def _finalize(self, result: ScanResult, ctx: ScanContext) -> None:
+        self._keep_unfinished(result, ctx)
         result.findings = _group_repeats(_dedupe(result.findings))
         cap_test_files(result.findings)
         # Antes da comparação: a identidade de cada achado usa o trecho já mascarado.
@@ -216,6 +217,42 @@ class ScanEngine:
         compare(result, self.storage.load_latest())
         result.components = summarize(result.findings, ctx.components)
         self._discovery_dates(result)
+
+    def _keep_unfinished(self, result: ScanResult, ctx: ScanContext) -> None:
+        """Arquivo que o Semgrep não terminou nesta rodada, num componente que não mudou: os achados anteriores
+        do Semgrep nele continuam.
+
+        Em arquivos grandes, qual regra estoura o tempo varia com a carga da máquina. Sem isso, um achado (e a
+        cadeia que ele formava) aparecia como resolvido numa rodada e novo na seguinte, sem o código ter mudado.
+        """
+        unfinished = {(f.component_type, f.component, f.file) for f in result.findings
+                      if f.rule_id == INCOMPLETE_RULE and f.file}
+        if not unfinished:
+            return
+        previous = self.storage.load_latest()
+        if previous is None:
+            return
+        before = {(c.component_type, c.name): c.metadata.get("impressao") for c in previous.components}
+        current = {f.fingerprint for f in result.findings}
+        kept = 0
+        for old in previous.findings:
+            key = (old.component_type, old.component)
+            now = (ctx.components.get(key) or {}).get("impressao")
+            if ((old.component_type, old.component, old.file) not in unfinished or old.rule_id == INCOMPLETE_RULE
+                    or "semgrep" not in old.extra.get("sources", [old.source]) or old.category in DERIVED
+                    or not now or now != before.get(key) or old.fingerprint in current):
+                continue
+            f = Finding.from_dict(old.to_dict())
+            f.suppressed, f.suppression_reason, f.suppressed_by, f.is_new = False, None, None, False
+            f.extra["varredura_anterior"] = previous.scan_id
+            f.explanation = f"{f.explanation} {_KEPT_NOTE[0]}".strip()
+            if f.en and f.en.get("explanation"):
+                f.en["explanation"] = f"{f.en['explanation']} {_KEPT_NOTE[1]}"
+            result.findings.append(f)
+            current.add(f.fingerprint)
+            kept += 1
+        if kept:
+            _LOGGER.info("%d achado(s) mantidos da varredura anterior em arquivos que o Semgrep não terminou", kept)
 
     def _discovery_dates(self, result: ScanResult) -> None:
         """Data de descoberta de cada componente e achado; os mais novos ficam no topo."""
@@ -246,6 +283,11 @@ def _truncate(text: str | None) -> str | None:
 
 
 _MAX_LISTED = 20
+INCOMPLETE_RULE = "auditor.analise-incompleta"
+_KEPT_NOTE = (("(Achado da varredura anterior: nesta rodada o Semgrep não terminou este arquivo, que não mudou "
+               "desde então.)"),
+              ("(Finding from the previous scan: this time Semgrep did not finish this file, which has not changed "
+               "since.)"))
 
 
 def _group_repeats(findings: list[Finding]) -> list[Finding]:

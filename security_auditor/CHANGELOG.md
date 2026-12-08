@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.36.4
+
+- **Achado que sumia porque o Semgrep não terminou o arquivo**: em arquivos grandes (bibliotecas
+  minificadas), qual regra estoura o tempo varia com a carga da máquina. Quando o tempo estourava
+  justamente na regra que achava algo, o achado sumia, levando junto a cadeia que ele formava. Exemplo: o
+  `eval` do `pdf.worker.min.js` e a cadeia Alta "acessa a rede e executa código dinâmico" do
+  `blueprint_studio` apareceram como resolvidos sem o código ter mudado. Agora, quando o Semgrep não termina
+  um arquivo e o componente não mudou desde a varredura anterior (mesmos arquivos, tamanhos e datas), os
+  achados anteriores do Semgrep nesse arquivo continuam, com a nota "achado da varredura anterior". Se o
+  componente mudou, nada é mantido.
+
 ## 0.36.3
 
 - **"Arquivo analisado só em parte" não aparece mais como resolvido e novo a cada varredura**: o tipo do
