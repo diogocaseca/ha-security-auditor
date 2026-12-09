@@ -19,6 +19,8 @@ from typing import Any
 
 from .models import Finding, Severity, en_text
 
+INCOMPLETE_RULE = "auditor.analise-incompleta"
+
 # Capacidade -> (rótulo em português, em inglês, ícone)
 LABELS = {
     "rede": ("acessa a rede", "network access", "🌐"),
@@ -198,7 +200,17 @@ def capability_changes(findings: list[Finding], components: list[Any], storage: 
     vieram da varredura anterior e não atualizam o perfil.
     """
     prof = profile(findings)
+    partial = {(str(f.component_type), f.component) for f in findings if f.rule_id == INCOMPLETE_RULE}
     out: list[Finding] = []
+
+    def before_partial(key: tuple[str, str], previous: str | None, known: bool | None) -> bool:
+        # Perfis de antes da 0.37.1 não guardavam isso: procura uma vez nos relatórios (sem relatório daquela
+        # versão, fica "não") e grava.
+        if known is None and previous is not None:
+            known = bool(storage.was_partial(*key, previous))
+            storage.set_previous_partial(*key, known)
+        return bool(known)
+
     for comp in components:
         if comp.component_type not in ("integracao", "frontend", "addon"):
             continue
@@ -210,39 +222,52 @@ def capability_changes(findings: list[Finding], components: list[Any], storage: 
         if not reliable or (only is not None and key not in only):
             if row is not None and row["added"] and row["previous"] is not None and version == row["version"]:
                 added = set(row["added"])
-                out.append(_change_finding(comp, sorted(added), row["previous"], version, caps))
+                out.append(_change_finding(comp, sorted(added), row["previous"], version, caps,
+                                           before_partial(key, row["previous"], row.get("previous_partial"))))
             continue
         if row is None:
-            storage.save_capabilities(*key, version, now_caps, set(), None, now)
+            storage.save_capabilities(*key, version, now_caps, set(), None, now, key in partial, None)
             continue
         if version and version != row["version"]:
             added = now_caps - set(row["caps"])
             previous = row["version"]
+            known = row.get("partial")
         else:
             added = set(row["added"]) & now_caps
             previous = row["previous"]
-        storage.save_capabilities(*key, version or row["version"], now_caps, added, previous, now)
+            known = row.get("previous_partial")
+        was = before_partial(key, previous, known) if added else known
+        storage.save_capabilities(*key, version or row["version"], now_caps, added, previous, now, key in partial,
+                                  was)
         if added and previous is not None:
-            out.append(_change_finding(comp, sorted(added), previous, version, caps))
+            out.append(_change_finding(comp, sorted(added), previous, version, caps, bool(was)))
     return out
 
 
 def _change_finding(comp: Any, added: list[str], previous: str, version: str,
-                    caps: dict[str, list[Finding]]) -> Finding:
+                    caps: dict[str, list[Finding]], partial_before: bool = False) -> Finding:
     names = ", ".join(LABELS[c][0] for c in added)
     names_en = ", ".join(LABELS[c][1] for c in added)
     old = previous or "?"
+    # Versão anterior analisada só em parte (código ofuscado ou minificado que o Semgrep não leu inteiro): a
+    # capacidade pode já existir e só ter ficado visível agora. Continua aparecendo, um nível abaixo.
+    note = (f" A versão {old} não foi analisada por inteiro (havia arquivo analisado só em parte), então a "
+            "capacidade pode já existir antes e só ter ficado visível agora." if partial_before else "")
+    note_en = (f" Version {old} was not fully analysed (a file was only partially analysed), so the capability "
+               "may have existed before and only became visible now." if partial_before else "")
     return Finding(
         component=comp.name, component_type=comp.component_type, category="capacidade",
-        rule_id=CHANGE_RULE, severity=Severity.HIGH,
+        rule_id=CHANGE_RULE, severity=Severity.MEDIUM if partial_before else Severity.HIGH,
         title=f"Atualização trouxe capacidade nova: {names}",
         explanation=(f"Na versão {old} o componente não fazia isto; a versão {version} passou a: {names}. Mudança "
-                     "assim numa atualização é o sinal típico de repositório que mudou de mãos ou foi invadido."),
+                     "assim numa atualização é o sinal típico de repositório que mudou de mãos ou foi invadido."
+                     + note),
         recommendation=("Leia o changelog da versão e as peças abaixo. Se a mudança não for explicada pelo autor, "
                         "volte para a versão anterior e avise o autor."),
         en=en_text(f"Update added a new capability: {names_en}",
                    f"In version {old} the component did not do this; version {version} now: {names_en}. A change "
-                   "like this in an update is the typical sign of a repository that changed hands or was hacked.",
+                   "like this in an update is the typical sign of a repository that changed hands or was hacked."
+                   + note_en,
                    "Read the release notes and the pieces below. If the author does not explain the change, go back "
                    "to the previous version and let the author know.", _pieces(caps, added, en=True)),
         snippet=_pieces(caps, added), source="auditor",

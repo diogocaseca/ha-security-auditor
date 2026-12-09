@@ -129,3 +129,46 @@ def test_chain_and_cve_identity_ignore_the_evidence_list():
     (two,), _ = findings_from_trivy(_info(), "img:1", cves(369))
     (other,), _ = findings_from_trivy(_info(), "img:2", cves(369))
     assert one.fingerprint == two.fingerprint != other.fingerprint
+
+
+def _incomplete(component):
+    return make_finding(component=component, rule_id="auditor.analise-incompleta", severity=Severity.INFO,
+                        file=f"custom_components/{component}/card.js", snippet=None,
+                        extra={"fingerprint_key": "incompleta", "chave_estavel": True, "erro": "Syntax error"})
+
+
+async def test_new_capability_after_partially_analysed_version_is_medium(paths, storage, masker):
+    # 08/12: a v4.09 de um card era ofuscada (o Semgrep deu "Syntax error" e não viu o new Function); a
+    # v2026.12.1, legível, apareceu como "capacidade nova" Alta sem o card ter passado a fazer nada novo.
+    async def run(version, findings):
+        return await _engine(paths, storage, masker, Options(), [Scanner(version, findings)]).run()
+
+    def change(result):
+        return [f for f in result.findings if f.rule_id == "auditor.capacidade-nova"]
+
+    assert change(await run("4.09", [_f("minha", URL), _incomplete("minha")])) == []
+    (alert,) = change(await run("2026.12.1", [_f("minha", URL), _f("minha", EVAL, 2)]))
+    assert alert.severity is Severity.MEDIUM
+    assert "não foi analisada por inteiro" in alert.explanation and "not fully analysed" in alert.en["explanation"]
+    (again,) = change(await run("2026.12.1", [_f("minha", URL), _f("minha", EVAL, 2)]))
+    assert again.severity is Severity.MEDIUM and again.fingerprint == alert.fingerprint
+    # Versão anterior analisada por inteiro: continua Alta.
+    (high,) = change(await run("2027.1", [_f("minha", URL), _f("minha", EVAL, 2), _f("minha", SHELL, 3)]))
+    assert high.severity is Severity.HIGH and "por inteiro" not in high.explanation
+
+
+async def test_pending_alert_from_before_the_upgrade_looks_at_old_reports(paths, storage, masker):
+    # Perfis gravados antes da 0.37.1 não sabem se a versão anterior foi analisada só em parte: procura uma vez
+    # nos relatórios guardados.
+    async def run(version, findings):
+        return await _engine(paths, storage, masker, Options(), [Scanner(version, findings)]).run()
+
+    await run("4.09", [_f("minha", URL), _incomplete("minha")])
+    await run("2026.12.1", [_f("minha", URL), _f("minha", EVAL, 2)])
+    with storage._conn() as conn:
+        conn.execute("UPDATE capabilities SET partial = NULL, previous_partial = NULL")
+    (alert,) = [f for f in (await run("2026.12.1", [_f("minha", URL), _f("minha", EVAL, 2)])).findings
+                if f.rule_id == "auditor.capacidade-nova"]
+    assert alert.severity is Severity.MEDIUM
+    assert storage.capability_row("integracao", "minha")["previous_partial"] is True
+    assert storage.was_partial("integracao", "minha", "1.0") is None  # versão sem relatório

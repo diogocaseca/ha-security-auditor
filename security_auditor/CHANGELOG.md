@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.37.1
+
+- **"Capacidade nova" comparada com uma versão que não foi analisada por inteiro**: a v4.09 do Statistics
+  Graph Chart Card era ofuscada e o Semgrep não conseguia ler o arquivo ("Syntax error"), então o
+  `new Function` que ela já tinha não aparecia. A v2026.12.1, legível, gerou o achado Alto "Atualização
+  trouxe capacidade nova: executa código dinâmico" sem o card ter passado a fazer nada novo. Agora, quando a
+  versão anterior teve arquivo analisado só em parte, o achado continua aparecendo, mas como Médio e com a
+  nota de que a capacidade pode já existir antes. Alertas de antes desta versão são conferidos uma vez nos
+  relatórios guardados.
+
 ## 0.37.0
 
 - **Exportar escolhendo as verificações**: o botão **Exportar JSON** agora baixa só a última varredura

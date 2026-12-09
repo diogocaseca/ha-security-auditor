@@ -184,7 +184,9 @@ não contam para o perfil nem para as cadeias: o Home Assistant não carrega ess
 uma capacidade que a versão anterior não tinha (por exemplo, a 1.4.3 passa a ler o `.storage/auth`),
 o auditor cria o achado Alto "Atualização trouxe capacidade nova", que fica até a próxima
 atualização. É o sinal típico de repositório que mudou de mãos ou foi invadido. Regras novas do
-próprio auditor não disparam esse aviso: ele só compara quando a versão do componente muda.
+próprio auditor não disparam esse aviso: ele só compara quando a versão do componente muda. Se a versão
+anterior foi analisada só em parte (por exemplo, código ofuscado que o Semgrep não conseguiu ler inteiro),
+o achado é Médio e avisa que a capacidade pode já existir antes e só ter ficado visível agora.
 
 **Sinais de cadeia de suprimentos no GitHub** (componentes do HACS, só leitura, cada repositório no
 máximo uma vez por dia): a tag da versão instalada passou a apontar para outro commit = Alta; o

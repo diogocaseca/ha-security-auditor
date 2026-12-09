@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS capabilities (
     added       TEXT NOT NULL,
     previous    TEXT,
     updated_at  TEXT NOT NULL,
+    partial     INTEGER,  -- a análise desta versão ficou incompleta (1/0; NULL: não se sabe, antes da 0.37.1)
+    previous_partial INTEGER,  -- idem para a versão anterior (a de ``previous``)
     PRIMARY KEY (type, name)
 );
 -- Respostas da API do GitHub guardadas por um dia (sinais de cadeia de suprimentos).
@@ -181,6 +183,11 @@ class Storage:
             # Migração (0.31.0): dados públicos (DNS e RDAP) mostrados junto da resposta da IA.
             if "facts_json" not in {r["name"] for r in conn.execute("PRAGMA table_info(dns_ai)")}:
                 conn.execute("ALTER TABLE dns_ai ADD COLUMN facts_json TEXT NOT NULL DEFAULT '[]'")
+            # Migração (0.37.1): capacidade nova comparada com uma versão analisada só em parte.
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(capabilities)")}
+            if "partial" not in cols:
+                conn.execute("ALTER TABLE capabilities ADD COLUMN partial INTEGER")
+                conn.execute("ALTER TABLE capabilities ADD COLUMN previous_partial INTEGER")
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(scans)")}
             if "kind" not in cols:
                 conn.execute("ALTER TABLE scans ADD COLUMN kind TEXT NOT NULL DEFAULT 'completa'")
@@ -517,15 +524,46 @@ class Storage:
             r = conn.execute("SELECT * FROM capabilities WHERE type = ? AND name = ?", (component_type, name)).fetchone()
         if r is None:
             return None
+        def flag(v: Any) -> bool | None:
+            return None if v is None else bool(v)
+
         return {"version": r["version"], "caps": json.loads(r["caps"]), "added": json.loads(r["added"]),
-                "previous": r["previous"]}
+                "previous": r["previous"], "partial": flag(r["partial"]),
+                "previous_partial": flag(r["previous_partial"])}
 
     def save_capabilities(self, component_type: str, name: str, version: str, caps: set[str], added: set[str],
-                          previous: str | None, updated_at: str) -> None:
+                          previous: str | None, updated_at: str, partial: bool | None = None,
+                          previous_partial: bool | None = None) -> None:
+        def flag(v: bool | None) -> int | None:
+            return None if v is None else int(v)
+
         with self._conn() as conn:
-            conn.execute("INSERT OR REPLACE INTO capabilities VALUES (?, ?, ?, ?, ?, ?, ?)",
+            conn.execute("INSERT OR REPLACE INTO capabilities (type, name, version, caps, added, previous, updated_at,"
+                         " partial, previous_partial) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (component_type, name, version, json.dumps(sorted(caps)), json.dumps(sorted(added)),
-                          previous, updated_at))
+                          previous, updated_at, flag(partial), flag(previous_partial)))
+
+    def set_previous_partial(self, component_type: str, name: str, value: bool) -> None:
+        with self._conn() as conn:
+            conn.execute("UPDATE capabilities SET previous_partial = ? WHERE type = ? AND name = ?",
+                         (int(value), component_type, name))
+
+    def was_partial(self, component_type: str, name: str, version: str) -> bool | None:
+        """A análise do componente nessa versão ficou incompleta? Procura nos relatórios guardados, do mais novo
+        para o mais antigo; ``None`` se nenhum relatório tem essa versão. Só para perfis gravados antes da
+        0.37.1, que não guardavam isso; roda uma vez por alerta."""
+        for scan_id in self.scan_ids():
+            try:
+                data = json.loads(self._report_path(scan_id).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            comp = next((c for c in data.get("components", []) if c.get("component_type") == component_type
+                         and c.get("name") == name), None)
+            if comp is None or str((comp.get("metadata") or {}).get("versao") or "") != version:
+                continue
+            return any(f.get("component_type") == component_type and f.get("component") == name
+                       and f.get("rule_id") == "auditor.analise-incompleta" for f in data.get("findings", []))
+        return None
 
     def list_excluded(self) -> list[dict[str, str]]:
         with self._conn() as conn:

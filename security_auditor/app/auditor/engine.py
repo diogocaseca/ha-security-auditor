@@ -11,7 +11,15 @@ from pathlib import Path
 
 from . import __version__
 from .allowlist import apply_allowlist
-from .capabilities import CHANGE_RULE, DERIVED, build_chains, cap_test_files, capability_changes, profile
+from .capabilities import (
+    CHANGE_RULE,
+    DERIVED,
+    INCOMPLETE_RULE,
+    build_chains,
+    cap_test_files,
+    capability_changes,
+    profile,
+)
 from .config import Options, Paths
 from .diff import compare
 from .masking import Masker
@@ -283,7 +291,6 @@ def _truncate(text: str | None) -> str | None:
 
 
 _MAX_LISTED = 20
-INCOMPLETE_RULE = "auditor.analise-incompleta"
 _KEPT_NOTE = (("(Achado da varredura anterior: nesta rodada o Semgrep não terminou este arquivo, que não mudou "
                "desde então.)"),
               ("(Finding from the previous scan: this time Semgrep did not finish this file, which has not changed "

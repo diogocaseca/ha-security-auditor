@@ -177,7 +177,9 @@ count for the profile or the chains: Home Assistant does not load those files.
 the previous version did not have (for example, 1.4.3 starts reading `.storage/auth`), the auditor
 creates the High finding "Update added a new capability", which stays until the next update. It is
 the typical sign of a repository that changed hands or was hacked. New rules of the auditor itself do
-not trigger it: it only compares when the component's version changes.
+not trigger it: it only compares when the component's version changes. If the previous version was only
+partially analysed (for example, obfuscated code that Semgrep could not read in full), the finding is
+Medium and says the capability may have existed before and only became visible now.
 
 **GitHub supply-chain signals** (HACS components, read-only, each repository at most once a day):
 the installed version's tag now points to another commit = High; the repository changed name or owner
