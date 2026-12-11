@@ -301,7 +301,8 @@ viram achados Alta separados. Add-ons construídos localmente não têm imagem n
 **Tráfego.** Um coletor em segundo plano grava CPU, memória e rede (rx/tx) de cada add-on a cada
 `stats_interval_minutes`. Um **pico de envio** é registrado quando a taxa passa, ao mesmo tempo,
 de: média + 4 desvios-padrão do próprio add-on nos últimos 7 dias, 3× a média e 50 KiB/s. Os
-picos aparecem uma vez, na varredura seguinte (Média; Alta se ≥ 20× a média e ≥ 1 MiB/s).
+picos aparecem uma vez, na varredura seguinte (Média; Alta se ≥ 20× a média e ≥ 1 MiB/s). Na varredura
+depois dessa eles somem sem entrar em "Resolvidos": o intervalo passou, nada foi corrigido.
 
 ### Perguntar à IA (opcional)
 

@@ -41,6 +41,18 @@ def test_compare_marks_new_and_resolved():
     assert cur.previous_scan_id == "1"
 
 
+def test_traffic_peaks_are_not_listed_as_resolved():
+    # O pico de ontem sai porque o intervalo passou, não porque algo foi corrigido; o de hoje continua "novo".
+    def peak(when):
+        return make_finding(component="core_nginx_proxy", rule_id="auditor.addon.pico-trafego-saida", file=None,
+                            snippet=None, extra={"fingerprint_key": when})
+
+    prev = ScanResult("1", "t", findings=[peak("2026-12-09T13:06:32+00:00")])
+    cur = ScanResult("2", "t", findings=[peak("2026-12-10T13:42:00+00:00")])
+    compare(cur, prev)
+    assert cur.resolved == [] and cur.findings[0].is_new
+
+
 def test_first_scan_is_baseline():
     cur = ScanResult("1", "t", findings=[make_finding()])
     compare(cur, None)

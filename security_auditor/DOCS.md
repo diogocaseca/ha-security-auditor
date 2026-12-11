@@ -291,7 +291,8 @@ become separate High findings. Locally built add-ons have no image in a registry
 **Traffic.** A background collector records CPU, memory and network (rx/tx) of each add-on every
 `stats_interval_minutes`. An **upload spike** is recorded when the rate exceeds, at the same time:
 the add-on's own average + 4 standard deviations over the last 7 days, 3× the average and 50 KiB/s.
-Spikes show up once, on the next scan (Medium; High if ≥ 20× the average and ≥ 1 MiB/s).
+Spikes show up once, on the next scan (Medium; High if ≥ 20× the average and ≥ 1 MiB/s). On the scan
+after that they go away without being listed under "Resolved": the time window passed, nothing was fixed.
 
 ### Ask the AI (optional)
 

@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from .models import ScanResult
 
+# Achados que descrevem eventos de um intervalo ("picos desde a última varredura"), não problemas do componente:
+# o da rodada anterior sai porque o intervalo passou, não porque algo foi corrigido. Ficam fora de "Resolvidos".
+EVENT_RULES = frozenset({"auditor.addon.pico-trafego-saida"})
+
 
 def compare(current: ScanResult, previous: ScanResult | None) -> None:
     """Marca ``is_new`` nos achados e preenche ``current.resolved``.
@@ -39,5 +43,5 @@ def compare(current: ScanResult, previous: ScanResult | None) -> None:
             "file": f.file,
         }
         for f in previous.findings
-        if f.fingerprint not in cur_fps and not f.suppressed
+        if f.fingerprint not in cur_fps and not f.suppressed and f.rule_id not in EVENT_RULES
     ]

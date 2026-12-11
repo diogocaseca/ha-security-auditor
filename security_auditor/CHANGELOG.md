@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.37.2
+
+- **Picos de tráfego não aparecem mais em "Resolvidos"**: cada achado de pico cobre só o intervalo desde a
+  varredura anterior. Todo dia o pico de ontem aparecia como resolvido e o de hoje como novo, para o mesmo
+  add-on (Vaultwarden e NGINX, por exemplo), sem nada ter sido corrigido. Agora o pico de ontem só sai; o de
+  hoje continua aparecendo como novo.
+
 ## 0.37.1
 
 - **"Capacidade nova" comparada com uma versão que não foi analisada por inteiro**: a v4.09 do Statistics
