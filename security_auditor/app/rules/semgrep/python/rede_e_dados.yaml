@@ -136,7 +136,7 @@ rules:
       - pattern: '"$S"'
       - metavariable-regex:
           metavariable: $S
-          regex: (?:.*?(?:[^\w./-]|://))?(?!(?:1\.1\.1\.1|1\.0\.0\.1|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9|149\.112\.112\.112|208\.67\.22[02]\.22[02]|94\.140\.1[45]\.1[45])(?![\d.]))(?!(?:10|127|0)\.)(?!192\.168\.)(?!192\.0\.2\.)(?!198\.51\.100\.)(?!203\.0\.113\.)(?!172\.(?:1[6-9]|2\d|3[01])\.)(?!169\.254\.)(?!2(?:2[4-9]|[3-5]\d)\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])
+          regex: (?:.*?://(?!(?:1\.1\.1\.1|1\.0\.0\.1|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9|149\.112\.112\.112|208\.67\.22[02]\.22[02]|94\.140\.1[45]\.1[45])(?![\d.]))(?!(?:10|127|0)\.)(?!192\.168\.)(?!192\.0\.2\.)(?!198\.51\.100\.)(?!203\.0\.113\.)(?!172\.(?:1[6-9]|2\d|3[01])\.)(?!169\.254\.)(?!100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)(?!2(?:2[4-9]|[3-5]\d)\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])|(?:.*?[^\w./-])?(?!(?:1\.1\.1\.1|1\.0\.0\.1|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9|149\.112\.112\.112|208\.67\.22[02]\.22[02]|94\.140\.1[45]\.1[45])(?![\d.]))(?!(?:10|127|0)\.)(?!192\.168\.)(?!192\.0\.2\.)(?!198\.51\.100\.)(?!203\.0\.113\.)(?!172\.(?:1[6-9]|2\d|3[01])\.)(?!169\.254\.)(?!100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)(?!2(?:2[4-9]|[3-5]\d)\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])(?!/(?:3[0-2]|[12]?\d)(?![\w.])))
     metadata:
       titulo: IP público fixo no código
       categoria: url_ip_fixo
@@ -146,6 +146,8 @@ rules:
         (sem DNS, mais difícil de rastrear). Pode ser um DNS público ou um
         dispositivo do fabricante, mas merece verificação.
       recomendacao: Descubra a quem pertence o IP e o que a integração troca com ele.
+      # Fora: faixas privadas, de documentação e CGNAT/Tailscale (100.64.0.0/10), e redes em notação CIDR fora de URL
+      # ("100.64.0.0/10", "52.0.0.0/8"): são faixas para classificar endereços, não um servidor.
       titulo_en: "Hard-coded public IP in the code"
       explicacao_en: "A hard-coded public IP usually points to a server controlled by the author (no DNS, harder to trace). It may be a public DNS or a vendor device, but it deserves a check."
       recomendacao_en: "Find out who owns the IP and what the integration exchanges with it."

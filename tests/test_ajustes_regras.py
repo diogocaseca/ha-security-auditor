@@ -189,6 +189,23 @@ def test_fixed_ip_ignores_browser_versions_and_documentation_ranges(tmp_path):
     assert "py.ip-dns-publico" in hits[4]
 
 
+CIDR_CODE = '''import ipaddress
+TAILSCALE = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+CGNAT_HOST = "100.101.102.103"
+AWS = ipaddress.ip_network("52.0.0.0/8")
+URL = "http://93.184.216.34/10"
+SERVER = "93.184.216.35"
+'''
+
+
+def test_fixed_ip_ignores_cgnat_and_cidr_networks(tmp_path):
+    # 13/12: remote_homeassistant 4.7 classifica o endereço do HA principal ("é Tailscale?") com
+    # ip_network("100.64.0.0/10"). Virou "IP público fixo" e, com ele, "capacidade nova: acessa a rede" (Alta).
+    hits = _semgrep(tmp_path, CIDR_CODE)
+    lines = sorted(n for n, rules in hits.items() if "py.ip-fixo-publico" in rules)
+    assert lines == [5, 6]  # URL com caminho "/10" e IP solto continuam
+
+
 def test_insecure_healthcheck_on_localhost_is_not_flagged(tmp_path):
     exe = shutil.which("semgrep") or (str(VENV_SEMGREP) if VENV_SEMGREP.exists() else None)
     if exe is None:

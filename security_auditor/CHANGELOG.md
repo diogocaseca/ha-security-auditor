@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.37.3
+
+- **"IP público fixo" não pega mais faixas de rede**: o remote_homeassistant 4.7 identifica se o endereço do
+  HA principal é do Tailscale com `ip_network("100.64.0.0/10")`. Isso virou "IP público fixo no código"
+  (Média) e, com ele, "Atualização trouxe capacidade nova: acessa a rede" (Alta). Mas `100.64.0.0/10` é a
+  faixa de CGNAT/Tailscale, que não é pública, e é uma faixa usada para classificar endereços, não um
+  servidor. Agora a regra ignora a faixa `100.64.0.0/10` e redes em notação CIDR (`52.0.0.0/8`); IPs em URL
+  e IPs soltos continuam sendo achados. Na próxima varredura, o alerta de capacidade nova some.
+
 ## 0.37.2
 
 - **Picos de tráfego não aparecem mais em "Resolvidos"**: cada achado de pico cobre só o intervalo desde a
