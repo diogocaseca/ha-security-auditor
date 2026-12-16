@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.37.4
+
+- **"Script carregado de endereço externo" pegava qualquer endereço com ".js" no meio**: no
+  lovelace-plotly-graph-card, um ícone `.svg` carregado de `cdn.jsdelivr.net` virou esse achado (Médio),
+  porque o "`.js`" de "jsdelivr" bastava. Junto com o `eval` que o card já tinha, ele formou a cadeia Alta
+  "acessa a rede e executa código dinâmico". Agora o endereço precisa terminar em `.js` ou `.mjs` (com ou sem
+  `?query`). Na próxima varredura, o achado e a cadeia somem.
+
 ## 0.37.3
 
 - **"IP público fixo" não pega mais faixas de rede**: o remote_homeassistant 4.7 identifica se o endereço do

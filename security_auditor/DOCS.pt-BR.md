@@ -136,7 +136,7 @@ também são analisados. Quando o Bandit e o Semgrep apontam a mesma linha, fica
 | `auditor.js.token-api-local` | token de acesso usado só num `fetch("/api/...")` relativo, para o próprio HA | Baixa |
 | `auditor.js.destino-suspeito` | serviços de exfiltração em scripts | Alta |
 | `auditor.js.eval-dinamico` | `eval`/`new Function` com dados dinâmicos | Média |
-| `auditor.js.codigo-remoto` | script carregado de endereço externo | Média |
+| `auditor.js.codigo-remoto` | script carregado de endereço externo (`import()`, `importScripts()` ou `.src =` com endereço terminado em `.js`/`.mjs`) | Média |
 | `auditor.js.ip-fixo-publico` | conexão com IP público fixo (fora a faixa de CGNAT/Tailscale `100.64.0.0/10`) | Média |
 | `bandit.*` | outros avisos do Bandit (pickle, TLS desativado...) | o do Bandit (hash fraco, B324, e "0.0.0.0", B104, são sempre Baixa; `yaml.load`, B506, é Baixa com loader seguro ou próprio) |
 

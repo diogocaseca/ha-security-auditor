@@ -130,7 +130,7 @@ too. When Bandit and Semgrep flag the same line, only one finding is kept.
 | `auditor.js.token-api-local` | access token used only in a relative `fetch("/api/...")`, to HA itself | Low |
 | `auditor.js.destino-suspeito` | exfiltration services in scripts | High |
 | `auditor.js.eval-dinamico` | `eval`/`new Function` with dynamic data | Medium |
-| `auditor.js.codigo-remoto` | script loaded from an external address | Medium |
+| `auditor.js.codigo-remoto` | script loaded from an external address (`import()`, `importScripts()` or `.src =` with an address ending in `.js`/`.mjs`) | Medium |
 | `auditor.js.ip-fixo-publico` | connection to a hard-coded public IP (not the CGNAT/Tailscale range `100.64.0.0/10`) | Medium |
 | `bandit.*` | other Bandit warnings (pickle, disabled TLS...) | as reported by Bandit (weak hash, B324, and "0.0.0.0", B104, are always Low; `yaml.load`, B506, is Low with a safe or custom loader) |
 

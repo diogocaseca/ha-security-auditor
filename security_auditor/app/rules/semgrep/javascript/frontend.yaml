@@ -94,7 +94,8 @@ rules:
     message: Carregamento de script de endereço externo
     pattern-either:
       - pattern-regex: import\(\s*["'`](https?:)?//
-      - pattern-regex: \.src\s*=\s*["'`](https?:)?//[^"'`]+\.m?js
+      # O endereço termina em .js/.mjs (com ou sem ?query): sem isso, "cdn.jsdelivr.net/.../icone.svg" contava.
+      - pattern-regex: \.src\s*=\s*["'`](https?:)?//[^"'`]+\.m?js(?:[?#][^"'`]*)?["'`]
       - pattern-regex: importScripts\(\s*["'`](https?:)?//
     metadata:
       titulo: Script carregado de endereço externo

@@ -266,3 +266,29 @@ def test_comparing_with_secrets_yaml_is_low_and_not_a_secret(tmp_path):
 def test_yaml_load_with_safe_or_custom_loader_is_low(code, expected):
     from auditor.scanners.static import _yaml_load_severity
     assert _yaml_load_severity(code, Severity.MEDIUM) is expected
+
+
+JS_CODE = """const img = new Image();
+img.src = `https://cdn.jsdelivr.net/npm/@mapbox/maki@8.2.0/icons/${e}.svg`;
+const s = document.createElement("script");
+s.src = "https://cdn.jsdelivr.net/npm/lib@1.0/dist/lib.min.js";
+s.src = `https://evil.example/${n}.mjs?v=2`;
+s.src = "https://cdn.example/app.jsonp";
+"""
+
+
+def test_remote_script_needs_a_js_address(tmp_path):
+    # 16/12: um ícone .svg do cdn.jsdelivr.net (no "map" do plotly-graph-card) virou "Script carregado de
+    # endereço externo" e, junto com o eval, a cadeia Alta "acessa a rede e executa código dinâmico".
+    exe = shutil.which("semgrep") or (str(VENV_SEMGREP) if VENV_SEMGREP.exists() else None)
+    if exe is None:
+        pytest.skip("semgrep não instalado")
+    f = tmp_path / "card.js"
+    f.write_text(JS_CODE)
+    res = subprocess.run([exe, "scan", "--config", str(PY_RULES.parent / "javascript"), "--json", "--quiet",
+                          "--metrics=off", "--disable-version-check", "--oss-only", "--no-git-ignore", str(f)],
+                         capture_output=True, text=True, timeout=180, check=False,
+                         env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+    lines = sorted(r["start"]["line"] for r in json.loads(res.stdout)["results"]
+                   if r["check_id"].endswith("auditor.js.codigo-remoto"))
+    assert lines == [4, 5]
