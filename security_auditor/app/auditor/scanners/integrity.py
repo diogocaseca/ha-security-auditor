@@ -233,9 +233,12 @@ class IntegrityScanner:
                 said_en = "HACS recorded" if from_hacs else "the manifest says"
                 status = f"verificada contra {repo[0]}/{repo[1]}@{newer} ({said} {upstream.ref})"
                 status_en = f"verified against {repo[0]}/{repo[1]}@{newer} ({said_en} {upstream.ref})"
+                # Idênticos a outra versão publicada pelo autor: todos os arquivos são oficiais.
+                ctx.official_files.update(f"{comp.rel_path}/{rel}" for rel in local)
                 if not from_hacs and kind == "release":
                     return [_stale_manifest(comp, repo, newer, upstream.ref)], Bi(status, status_en)
                 return [_other_version(comp, repo, newer, upstream.ref, kind, from_hacs)], Bi(status, status_en)
+        ctx.official_files.update(f"{comp.rel_path}/{rel}" for rel, digest in local.items() if remote.get(rel) == digest)
         findings: list[Finding] = []
         for rel in sorted(set(local) | set(remote)):
             if rel in local and rel not in remote:

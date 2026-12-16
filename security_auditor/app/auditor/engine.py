@@ -205,6 +205,7 @@ class ScanEngine:
     def _finalize(self, result: ScanResult, ctx: ScanContext) -> None:
         self._keep_unfinished(result, ctx)
         result.findings = _group_repeats(_dedupe(result.findings))
+        _note_official(result.findings, ctx.official_files)
         cap_test_files(result.findings)
         # Antes da comparação: a identidade de cada achado usa o trecho já mascarado.
         self._sanitize(result)
@@ -295,6 +296,42 @@ _KEPT_NOTE = (("(Achado da varredura anterior: nesta rodada o Semgrep não termi
                "desde então.)"),
               ("(Finding from the previous scan: this time Semgrep did not finish this file, which has not changed "
                "since.)"))
+
+
+_OFFICIAL_NOTE = ((" Arquivo igual ao publicado pelo autor na release oficial (conferido pela verificação de "
+                  "integridade): não é uma alteração local."),
+                  (" The file is identical to the one the author published in the official release (checked by the "
+                  "integrity verification): it is not a local change."))
+_OFFICIAL_SOME = ((" Destes arquivos, {n} são iguais aos da release oficial (conferido pela verificação de integridade);"
+                  " os outros: {outros}."),
+                  (" Of these files, {n} are identical to the official release (checked by the integrity "
+                  "verification); the others: {outros}."))
+
+
+def _note_official(findings: list[Finding], official: set[str]) -> None:
+    """Análise incompleta de arquivo igual ao da release oficial: diz isso, para separar o que merece revisão.
+
+    Não esconde nada nem muda o nível; um arquivo diferente da release e sem análise completa é o que mais
+    merece atenção.
+    """
+    if not official:
+        return
+    for f in findings:
+        if f.rule_id != INCOMPLETE_RULE:
+            continue
+        files = [x for x in (f.extra.get("arquivos") or [f.file]) if x]
+        same = [x for x in files if x in official]
+        if not same or "release oficial (conferido" in f.explanation:
+            continue
+        f.extra["iguais_release"] = len(same)
+        if len(same) == len(files):
+            pt, en = _OFFICIAL_NOTE
+        else:
+            outros = ", ".join(x.rsplit("/", 1)[-1] for x in files if x not in official)
+            pt, en = (s.format(n=len(same), outros=outros) for s in _OFFICIAL_SOME)
+        f.explanation = f"{f.explanation}{pt}"
+        if f.en and f.en.get("explanation"):
+            f.en["explanation"] = f"{f.en['explanation']}{en}"
 
 
 def _group_repeats(findings: list[Finding]) -> list[Finding]:

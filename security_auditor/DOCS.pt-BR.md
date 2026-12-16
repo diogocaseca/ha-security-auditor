@@ -148,6 +148,16 @@ anterior, os achados anteriores do Semgrep nesse arquivo continuam no relatório
 varredura anterior". Sem isso, um achado e a cadeia que ele formava sumiam numa rodada e voltavam na
 seguinte.
 
+**Nova tentativa nos arquivos que estouraram o tempo.** Na passada normal, cada regra tem 30 s por
+arquivo. Nos arquivos em que alguma regra passou disso, o Semgrep roda de novo, um arquivo por vez, com
+120 s por regra, dos menores para os maiores. A nova tentativa tem um tempo total por varredura (20 min;
+10 min no `modo_leve`) e espera o sistema desocupar, como as outras etapas pesadas. O arquivo que termina
+deixa de aparecer como analisado só em parte; o que não termina, ou não cabe no tempo, continua, e o
+achado diz qual dos dois aconteceu. Arquivos com erro de sintaxe ("PartialParsing", "Syntax error") não
+mudam com mais tempo e ficam como estão. Quando o arquivo analisado só em parte é igual ao da release
+oficial (conferido pela verificação de integridade), o achado diz isso: não esconde nada, mas ajuda a
+separar uma biblioteca do autor de um arquivo alterado na sua instalação.
+
 **Dependências.** Os `requirements` do `manifest.json` são auditados com o
 [pip-audit](https://pypi.org/project/pip-audit/) contra a base [OSV](https://osv.dev). Ele roda
 em modo `--no-deps --disable-pip`: só consulta a base e nunca instala nem resolve pacotes, porque

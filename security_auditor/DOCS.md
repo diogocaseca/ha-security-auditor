@@ -141,6 +141,16 @@ does not finish a file and the component has not changed since the previous scan
 findings in that file stay in the report, with the note "finding from the previous scan". Without this,
 a finding and the chain it formed disappeared in one scan and came back in the next.
 
+**Second attempt on files that ran out of time.** In the normal pass each rule has 30 s per file. On
+files where a rule went over that, Semgrep runs again, one file at a time, with 120 s per rule, smallest
+files first. The second attempt has a total time per scan (20 min; 10 min with `modo_leve`) and waits for
+the system to calm down, like the other heavy steps. A file that finishes no longer shows as partially
+analysed; one that does not finish, or does not fit in the time, stays, and the finding says which of the
+two happened. Files with syntax errors ("PartialParsing", "Syntax error") do not change with more time
+and stay as they are. When a partially analysed file is identical to the official release (checked by the
+integrity verification), the finding says so: it hides nothing, but it helps tell an author's library
+apart from a file changed in your installation.
+
 **Dependencies.** The `requirements` in `manifest.json` are audited with
 [pip-audit](https://pypi.org/project/pip-audit/) against the [OSV](https://osv.dev) database. It
 runs in `--no-deps --disable-pip` mode: it only queries the database and never installs or resolves

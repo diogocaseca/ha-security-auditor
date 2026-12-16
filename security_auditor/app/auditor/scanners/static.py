@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import shutil
+import time
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,13 @@ SEMGREP_TIMEOUT = 1800
 # arquivos até o limite de 30 minutos e o lote inteiro ficou sem análise.
 BIG_FILE = 1024 * 1024
 BIG_FILE_TIMEOUT = 600
+# Tempo por regra em cada arquivo: na passada normal e na nova tentativa dos arquivos em que alguma regra estourou.
+RULE_TIMEOUT = 30
+RETRY_RULE_TIMEOUT = 120
+# Orçamento total da nova tentativa por varredura (segundos): o que não couber continua "analisado só em parte".
+RETRY_BUDGET = 20 * 60
+RETRY_BUDGET_LIGHT = 10 * 60
+_now = time.monotonic  # relógio da nova tentativa (trocado nos testes)
 BANDIT_TIMEOUT = 900
 
 SEVERITY_BY_LABEL = {
@@ -140,6 +148,8 @@ async def run_semgrep(
     extra: list[str] = []
     if ctx.profile.semgrep_max_memory_mb:
         extra += ["--max-memory", str(ctx.profile.semgrep_max_memory_mb)]
+    timed_out: set[str] = set()
+    other: dict[str, dict[str, Any]] = {}  # primeiro erro que não é estouro de tempo de regra, por arquivo
     for n, (batch, timeout) in enumerate(_batches(targets)):
         if n:
             await ctx.pause()
@@ -147,11 +157,74 @@ async def run_semgrep(
         results.extend(data.get("results", []))
         for err in data.get("errors", []):
             path = err.get("path") or (err.get("spans") or [{}])[0].get("file")
-            if path and path not in incomplete:
+            if not path:
+                continue
+            if path not in incomplete:
                 incomplete[path] = _semgrep_error(err, path)
+            if _rule_timeout(err):
+                timed_out.add(path)
+            elif path not in other:
+                other[path] = _semgrep_error(err, path)
     if retry := [Path(p) for p, err in incomplete.items() if p.endswith(".py") or _unreadable(err)]:
         await _retry_in_copies(ctx, configs, extra, home, retry, results, incomplete)
+    if timed_out := {p for p in timed_out if p in incomplete}:
+        await _retry_timeouts(ctx, configs, extra, home, timed_out, other, results, incomplete)
     return results, incomplete
+
+
+def _rule_timeout(err: dict[str, Any]) -> bool:
+    """Uma regra passou do tempo num arquivo (o Semgrep seguiu; não é o processo inteiro que estourou)."""
+    kind = err.get("type")
+    return (kind[0] if isinstance(kind, list) and kind else kind) == "Timeout"
+
+
+async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str], home: Path, files: set[str],
+                          other: dict[str, dict[str, Any]], results: list[dict[str, Any]],
+                          incomplete: dict[str, dict[str, Any]]) -> None:
+    """Nova tentativa, um arquivo por vez e com mais tempo por regra, nos arquivos em que alguma regra estourou.
+
+    Qual regra estoura varia com a carga da máquina; com mais tempo, boa parte termina. Roda dentro de um
+    orçamento total por varredura (menor no modo leve), dos arquivos menores para os maiores, e respeita o
+    "esperar o sistema desocupar". Os resultados entram junto com os da primeira passada (sem repetir); o arquivo
+    que terminou deixa de ser "analisado só em parte", a não ser que tenha outro erro (de sintaxe, por exemplo).
+    """
+    budget = RETRY_BUDGET_LIGHT if ctx.profile.light else RETRY_BUDGET
+    deadline = _now() + budget
+    need = ctx.guard.min_free_mb / 2
+    seen = {(r.get("path"), r.get("check_id"), (r.get("start") or {}).get("offset")) for r in results}
+    done = tried = 0
+    for path in sorted(files, key=lambda p: _size(Path(p))):
+        left = deadline - _now()
+        if left < RETRY_RULE_TIMEOUT:
+            break
+        if await ctx.wait_resources("análise estática (nova tentativa)", need):
+            break
+        await ctx.pause()
+        tried += 1
+        data = await _semgrep_resilient(ctx, configs, extra, home, [Path(path)], int(left),
+                                        rule_timeout=RETRY_RULE_TIMEOUT, threshold=0)
+        for r in data.get("results", []):
+            key = (r.get("path"), r.get("check_id"), (r.get("start") or {}).get("offset"))
+            if key not in seen:
+                seen.add(key)
+                results.append(r)
+        errors = data.get("errors", [])
+        if any(_rule_timeout(e) or e.get("type") in ("Tempo esgotado", "Falha do Semgrep") for e in errors):
+            incomplete[path] = {**incomplete[path], "nova_tentativa": RETRY_RULE_TIMEOUT}
+            continue
+        done += 1
+        # Terminou; um erro que não é de tempo (sintaxe, por exemplo) continua valendo.
+        rest = next((_semgrep_error(e, path) for e in errors if not _rule_timeout(e)), None) or other.get(path)
+        if rest is not None:
+            incomplete[path] = rest
+        else:
+            incomplete.pop(path, None)
+    if tried:
+        _LOGGER.info("Semgrep: nova tentativa com mais tempo em %d de %d arquivo(s); %d terminaram", tried,
+                     len(files), done)
+    for path in files:
+        if path in incomplete and incomplete[path].get("tipo") == "Timeout" and "nova_tentativa" not in incomplete[path]:
+            incomplete[path] = {**incomplete[path], "sem_tempo": True}
 
 
 def _size(path: Path) -> int:
@@ -170,7 +243,8 @@ def _batches(files: list[Path]) -> list[tuple[list[Path], int]]:
 
 
 async def _semgrep_batch(ctx: ScanContext, configs: list[str], extra: list[str], home: Path,
-                         batch: list[Path], timeout: int = SEMGREP_TIMEOUT) -> dict[str, Any]:
+                         batch: list[Path], timeout: int = SEMGREP_TIMEOUT, rule_timeout: int = RULE_TIMEOUT,
+                         threshold: int = 3) -> dict[str, Any]:
     res = await run_tool(
         [
             "semgrep", "scan", *configs,
@@ -178,7 +252,7 @@ async def _semgrep_batch(ctx: ScanContext, configs: list[str], extra: list[str],
             "--metrics=off", "--disable-version-check", "--oss-only",
             "--no-git-ignore", "--x-ignore-semgrepignore-files", "--no-rewrite-rule-ids",
             "--max-target-bytes", str(ctx.options.max_file_bytes),
-            "--timeout", "30", "--timeout-threshold", "3",
+            "--timeout", str(rule_timeout), "--timeout-threshold", str(threshold),
             "--jobs", str(ctx.profile.semgrep_jobs),
             *extra,
             *[str(p) for p in batch],
@@ -192,7 +266,7 @@ async def _semgrep_batch(ctx: ScanContext, configs: list[str], extra: list[str],
 
 
 async def _semgrep_resilient(ctx: ScanContext, configs: list[str], extra: list[str], home: Path,
-                             batch: list[Path], timeout: int = SEMGREP_TIMEOUT) -> dict[str, Any]:
+                             batch: list[Path], timeout: int = SEMGREP_TIMEOUT, **limits: int) -> dict[str, Any]:
     """Um lote do Semgrep que não se perde inteiro por causa de um arquivo.
 
     Se o Semgrep morrer (memória, por exemplo), o lote é dividido ao meio e repetido até isolar o arquivo, que
@@ -200,7 +274,7 @@ async def _semgrep_resilient(ctx: ScanContext, configs: list[str], extra: list[s
     custaria o mesmo tempo de novo): os arquivos do lote ficam marcados.
     """
     try:
-        return await _semgrep_batch(ctx, configs, extra, home, batch, timeout)
+        return await _semgrep_batch(ctx, configs, extra, home, batch, timeout, **limits)
     except ToolTimeoutError as err:
         return _batch_failure(batch, "Tempo esgotado", str(err))
     except (RuntimeError, ValueError) as err:
@@ -209,9 +283,9 @@ async def _semgrep_resilient(ctx: ScanContext, configs: list[str], extra: list[s
         _LOGGER.warning("Semgrep falhou num lote de %d arquivos; dividindo para achar o arquivo: %s", len(batch),
                         str(err)[:200])
         half = len(batch) // 2
-        first = await _semgrep_resilient(ctx, configs, extra, home, batch[:half], timeout)
+        first = await _semgrep_resilient(ctx, configs, extra, home, batch[:half], timeout, **limits)
         await ctx.pause()
-        second = await _semgrep_resilient(ctx, configs, extra, home, batch[half:], timeout)
+        second = await _semgrep_resilient(ctx, configs, extra, home, batch[half:], timeout, **limits)
         return {"results": first.get("results", []) + second.get("results", []),
                 "errors": first.get("errors", []) + second.get("errors", [])}
 
@@ -574,6 +648,14 @@ def _incomplete_finding(comp: Any, rel: str, path: Path, err: dict[str, Any], me
     bandit = (" O Bandit, que usa o analisador do próprio Python, continua analisando o arquivo."
               if path.suffix == ".py" else "")
     bandit_en = (" Bandit, which uses Python's own parser, still analyses the file." if path.suffix == ".py" else "")
+    if seconds := err.get("nova_tentativa"):
+        note += (f" Uma nova tentativa, com {seconds} s por regra, também não terminou; os achados da varredura "
+                 "anterior neste arquivo continuam se o componente não mudou.")
+        note_en += (f" A second attempt, with {seconds} s per rule, did not finish either; the previous scan's "
+                    "findings in this file are kept if the component did not change.")
+    elif err.get("sem_tempo"):
+        note += " A nova tentativa com mais tempo não coube no tempo reservado para ela nesta varredura."
+        note_en += " The second attempt with more time did not fit in the time set aside for it in this scan."
     detail = f" Mensagem do Semgrep: {message}" if message else ""
     detail_en = f" Semgrep message: {message}" if message else ""
     return Finding(

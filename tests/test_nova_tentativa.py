@@ -1,0 +1,128 @@
+"""Nova tentativa do Semgrep nos arquivos em que uma regra estourou o tempo, e a nota "igual à release oficial"."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from auditor.engine import _note_official
+from auditor.models import Severity
+from auditor.scanners import static as static_mod
+from auditor.scanners.static import _incomplete_finding
+from auditor.tools import ToolResult
+
+from .conftest import make_finding
+from .test_protecoes import _ctx
+
+
+def _timeout(path: Path, rule: str = "auditor.js.eval-dinamico") -> dict:
+    return {"type": "Timeout", "rule_id": rule, "path": str(path), "message": f"Timeout when running {rule}"}
+
+
+def _hit(path: Path, line: int = 1, offset: int = 0) -> dict:
+    return {"check_id": "auditor.js.eval-dinamico", "path": str(path), "start": {"line": line, "offset": offset},
+            "end": {"line": line}}
+
+
+def _rule_timeout(args: list[str]) -> int:
+    return int(args[args.index("--timeout") + 1])
+
+
+async def test_timed_out_rule_gets_a_second_attempt(tmp_path, monkeypatch):
+    card, other, fine = tmp_path / "card.js", tmp_path / "outro.js", tmp_path / "ok.js"
+    fine2 = tmp_path / "parcial.js"
+    for f in (card, other, fine, fine2):
+        f.write_text("eval(x)\n")
+    calls: list[tuple[list[str], int, str]] = []
+
+    async def fake_run_tool(args, **kw):
+        files = [a for a in args if a.endswith(".js")]
+        calls.append((files, _rule_timeout(args), args[args.index("--timeout-threshold") + 1]))
+        if _rule_timeout(args) == static_mod.RULE_TIMEOUT:  # primeira passada
+            partial = {"type": ["PartialParsing", [{"path": str(other), "start": {"line": 3}}]],
+                       "path": str(other), "message": "x"}
+            return ToolResult(1, json.dumps({"results": [_hit(fine)],
+                                             "errors": [_timeout(card), partial, _timeout(other),
+                                                        _timeout(fine2)]}), "")
+        (f,) = files  # nova tentativa: um arquivo por vez, sem limite de estouros
+        errors = []
+        if f == str(fine2):  # a nova tentativa termina, mas revela um erro de sintaxe que a primeira não mostrou
+            errors = [{"type": ["PartialParsing", [{"path": f, "start": {"line": 7}}]], "path": f, "message": "y"}]
+        return ToolResult(1, json.dumps({"results": [_hit(Path(f))], "errors": errors}), "")
+
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    results, incomplete = await static_mod.run_semgrep(_ctx(tmp_path), [card, other, fine, fine2],
+                                                       ("javascript",))
+    retries = [c for c in calls if c[1] == static_mod.RETRY_RULE_TIMEOUT]
+    assert sorted(c[0][0] for c in retries) == sorted([str(card), str(other), str(fine2)])
+    assert all(c[2] == "0" for c in retries)
+    assert str(card) not in incomplete  # terminou: deixa de ser "analisado só em parte"
+    assert incomplete[str(other)]["tipo"] == "PartialParsing"  # o erro de sintaxe continua
+    assert incomplete[str(fine2)]["tipo"] == "PartialParsing" and incomplete[str(fine2)]["linha"] == 7
+    assert sorted(r["path"] for r in results) == sorted([str(card), str(other), str(fine), str(fine2)])
+
+
+async def test_second_attempt_that_still_times_out_says_so(tmp_path, monkeypatch):
+    card = tmp_path / "card.js"
+    card.write_text("eval(x)\n")
+
+    async def fake_run_tool(args, **kw):
+        return ToolResult(1, json.dumps({"results": [_hit(card)], "errors": [_timeout(card)]}), "")
+
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    results, incomplete = await static_mod.run_semgrep(_ctx(tmp_path), [card], ("javascript",))
+    assert len(results) == 1  # o mesmo resultado das duas passadas não se repete
+    err = incomplete[str(card)]
+    assert err["tipo"] == "Timeout" and err["nova_tentativa"] == static_mod.RETRY_RULE_TIMEOUT
+    comp = type("C", (), {"name": "card", "component_type": "frontend"})
+    f = _incomplete_finding(comp, "www/community/card/card.js", card, err)
+    assert "nova tentativa, com 120 s por regra" in f.explanation and "120 s per rule" in f.en["explanation"]
+
+
+async def test_second_attempt_respects_the_time_budget(tmp_path, monkeypatch):
+    files = [tmp_path / f"f{n}.js" for n in range(3)]
+    for n, f in enumerate(files):
+        f.write_text("eval(x)\n" * (n + 1))
+    retried: list[str] = []
+
+    async def fake_run_tool(args, **kw):
+        targets = [a for a in args if a.endswith(".js")]
+        if _rule_timeout(args) == static_mod.RETRY_RULE_TIMEOUT:
+            retried.extend(targets)
+            return ToolResult(1, json.dumps({"results": [], "errors": []}), "")
+        return ToolResult(1, json.dumps({"results": [], "errors": [_timeout(Path(t)) for t in targets]}), "")
+
+    clock = iter([0.0, 0.0, 10_000.0, 10_000.0, 10_000.0])
+    monkeypatch.setattr(static_mod, "_now", lambda: next(clock))
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    _, incomplete = await static_mod.run_semgrep(_ctx(tmp_path), files, ("javascript",))
+    assert retried == [str(files[0])]  # o menor primeiro; depois o orçamento acabou
+    assert str(files[0]) not in incomplete
+    assert all(incomplete[str(f)].get("sem_tempo") for f in files[1:])
+    comp = type("C", (), {"name": "c", "component_type": "frontend"})
+    f = _incomplete_finding(comp, "www/community/c/f1.js", files[1], incomplete[str(files[1])])
+    assert "não coube no tempo reservado" in f.explanation
+
+
+def _incomplete(files: list[str]):
+    f = make_finding(component="card", rule_id="auditor.analise-incompleta", severity=Severity.INFO, file=files[0],
+                     snippet=None, explanation="O Semgrep não conseguiu analisar o arquivo inteiro (Timeout).",
+                     extra={"fingerprint_key": "incompleta", "chave_estavel": True})
+    if len(files) > 1:
+        f.extra["arquivos"] = files
+    return f
+
+
+def test_note_when_the_file_is_identical_to_the_official_release():
+    same = _incomplete(["www/community/card/card.js"])
+    mixed = _incomplete(["www/community/card/a.js", "www/community/card/b.js"])
+    unknown = _incomplete(["www/community/card/c.js"])
+    before = same.fingerprint
+    official = {"www/community/card/card.js", "www/community/card/a.js"}
+    _note_official([same, mixed, unknown], official)
+    assert "igual ao publicado pelo autor na release oficial" in same.explanation
+    assert same.severity == Severity.INFO and same.fingerprint == before
+    assert "1 são iguais aos da release oficial" in mixed.explanation and "os outros: b.js" in mixed.explanation
+    assert "release oficial" not in unknown.explanation
+    _note_official([same], official)  # não repete a nota
+    assert same.explanation.count("release oficial") == 1

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.38.0
+
+- **Nova tentativa nos arquivos em que uma regra estourou o tempo**: depois da passada normal (30 s por
+  regra), os arquivos com estouro de tempo passam de novo pelo Semgrep, um por vez, com 120 s por regra e
+  sem o limite de 3 estouros. Ela vai dos arquivos menores para os maiores, dentro de um tempo total por
+  varredura (20 min; 10 min no `modo_leve`), e espera o sistema desocupar. O que termina deixa de ser
+  "analisado só em parte" e os achados entram normalmente. Testado com o Semgrep de verdade no
+  `pdf.worker.min.js` do blueprint_studio: com o tempo curto, o `eval` sumia; com a nova tentativa, é
+  achado. Quando não termina ou não cabe no tempo, o achado diz isso.
+- **"Analisado só em parte" diz quando o arquivo é igual ao da release oficial**: a verificação de
+  integridade das integrações agora também registra os arquivos idênticos aos da release (antes só a dos
+  cards). O nível não muda nem nada é escondido; ajuda a separar uma biblioteca do autor de um arquivo
+  alterado na instalação.
+
 ## 0.37.4
 
 - **"Script carregado de endereço externo" pegava qualquer endereço com ".js" no meio**: no
