@@ -122,6 +122,9 @@ class ScanEngine:
                     message = self.masker.mask(f"{scanner.name}: {type(err).__name__}: {err}")
                     result.errors.append(message or scanner.name)
                     _LOGGER.exception("Scanner %s falhou", scanner.name)
+            # Versão das regras que gerou cada achado desta rodada (antes de juntar os que vêm da base).
+            for f in result.findings:
+                f.extra.setdefault(RULES_VERSION, __version__)
             if base is not None:
                 changed = {(t["tipo"], t["nome"]) for t in result.targets} | {OLD_DNS_KEY}
                 self._carry_over(result, ctx, base, changed)
@@ -247,7 +250,10 @@ class ScanEngine:
         for old in previous.findings:
             key = (old.component_type, old.component)
             now = (ctx.components.get(key) or {}).get("impressao")
+            # Só o que as mesmas regras acharam: depois de uma atualização do auditor, um achado que a regra nova
+            # não dá mais (falso positivo corrigido) sai, mesmo num arquivo que o Semgrep nunca termina.
             if ((old.component_type, old.component, old.file) not in unfinished or old.rule_id == INCOMPLETE_RULE
+                    or old.extra.get(RULES_VERSION) != __version__
                     or "semgrep" not in old.extra.get("sources", [old.source]) or old.category in DERIVED
                     or not now or now != before.get(key) or old.fingerprint in current):
                 continue
@@ -297,6 +303,8 @@ _KEPT_NOTE = (("(Achado da varredura anterior: nesta rodada o Semgrep não termi
               ("(Finding from the previous scan: this time Semgrep did not finish this file, which has not changed "
                "since.)"))
 
+
+RULES_VERSION = "versao_regras"  # em extra: versão do auditor (e das regras) que gerou o achado
 
 _OFFICIAL_NOTE = ((" Arquivo igual ao publicado pelo autor na release oficial (conferido pela verificação de "
                   "integridade): não é uma alteração local."),

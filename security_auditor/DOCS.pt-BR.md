@@ -146,7 +146,8 @@ num achado por componente. Em arquivos grandes, qual regra estoura o tempo varia
 máquina. Por isso, quando o Semgrep não termina um arquivo e o componente não mudou desde a varredura
 anterior, os achados anteriores do Semgrep nesse arquivo continuam no relatório, com a nota "achado da
 varredura anterior". Sem isso, um achado e a cadeia que ele formava sumiam numa rodada e voltavam na
-seguinte.
+seguinte. Só é mantido o que foi achado pela mesma versão do auditor: depois de uma atualização, um
+achado que a regra nova não encontra mais (um falso positivo corrigido, por exemplo) sai do relatório.
 
 **Nova tentativa nos arquivos que estouraram o tempo.** Na passada normal, cada regra tem 30 s por
 arquivo. Nos arquivos em que alguma regra passou disso, o Semgrep roda de novo, um arquivo por vez, com

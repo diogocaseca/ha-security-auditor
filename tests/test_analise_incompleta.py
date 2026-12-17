@@ -61,3 +61,34 @@ async def test_finding_is_not_kept_when_the_file_was_analysed_whole(paths, stora
     second = await engine.run()
     assert not any(f.component == "studio" and f.rule_id != "auditor.analise-incompleta" for f in second.findings)
 
+
+
+async def test_finding_from_older_rules_is_not_kept(paths, storage, masker, monkeypatch):
+    # 17/12: o "script de endereço externo" do plotly (ícone .svg do jsdelivr), corrigido na 0.37.4, seguia no
+    # relatório como "achado da varredura anterior": o arquivo nunca termina (erro de sintaxe) e o achado antigo
+    # era mantido para sempre. Agora só fica o que a mesma versão das regras achou.
+    from auditor import engine as engine_mod
+
+    engine = _engine(paths, storage, masker, Options(), [Scanner([_eval(), _incomplete()])])
+    monkeypatch.setattr(engine_mod, "__version__", "0.37.3")
+    first = await engine.run()
+    assert next(f for f in first.findings if f.rule_id == "auditor.js.eval-dinamico").extra["versao_regras"] == "0.37.3"
+    monkeypatch.setattr(engine_mod, "__version__", "0.38.1")  # auditor atualizado; a regra não acha mais
+    engine.scanners = [Scanner([_incomplete()])]
+    second = await engine.run()
+    assert not any(f.rule_id == "auditor.js.eval-dinamico" for f in second.findings)
+    assert [r["rule_id"] for r in second.resolved] == ["auditor.js.eval-dinamico"]
+
+
+async def test_kept_finding_keeps_its_origin_version(paths, storage, masker):
+    # Mantido numa rodada, continua com a versão de quem o achou: não "renova" a cada varredura.
+    from auditor import __version__
+
+    engine = _engine(paths, storage, masker, Options(), [Scanner([_eval(), _incomplete()])])
+    await engine.run()
+    engine.scanners = [Scanner([_incomplete()])]
+    second = await engine.run()
+    third = await engine.run()
+    for r in (second, third):
+        (kept,) = [f for f in r.findings if f.rule_id == "auditor.js.eval-dinamico"]
+        assert kept.extra["versao_regras"] == __version__

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.38.1
+
+- **Achado corrigido não fica mais preso como "achado da varredura anterior"**: o auditor mantém os
+  achados de um arquivo que o Semgrep não terminou, quando o componente não mudou. Ele não conferia se o
+  achado tinha sido gerado pelas mesmas regras. No lovelace-plotly-graph-card, o "Script carregado de
+  endereço externo" (o ícone `.svg` do jsdelivr, corrigido na 0.37.4) e a cadeia Alta continuavam no
+  relatório. Como esse arquivo tem erro de sintaxe e nunca é analisado por inteiro, isso duraria para
+  sempre. Agora cada achado guarda a versão do auditor que o gerou, e só é mantido o que veio da mesma
+  versão. Na primeira varredura com esta versão nada é mantido; achados de arquivos que estourarem o tempo
+  podem aparecer como resolvidos e voltar como novos uma vez.
+
 ## 0.38.0
 
 - **Nova tentativa nos arquivos em que uma regra estourou o tempo**: depois da passada normal (30 s por

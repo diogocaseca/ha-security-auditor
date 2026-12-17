@@ -139,7 +139,9 @@ occurrences and their lines; files Semgrep could not fully analyse are listed in
 component. In large files, which rule runs out of time depends on the machine's load. So when Semgrep
 does not finish a file and the component has not changed since the previous scan, the previous Semgrep
 findings in that file stay in the report, with the note "finding from the previous scan". Without this,
-a finding and the chain it formed disappeared in one scan and came back in the next.
+a finding and the chain it formed disappeared in one scan and came back in the next. Only what the same
+auditor version found is kept: after an update, a finding the new rule no longer reports (a fixed false
+positive, for example) leaves the report.
 
 **Second attempt on files that ran out of time.** In the normal pass each rule has 30 s per file. On
 files where a rule went over that, Semgrep runs again, one file at a time, with 120 s per rule, smallest
