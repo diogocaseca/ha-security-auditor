@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.39.0
+
+- **Configuração do próprio Home Assistant**: o auditor lê o `configuration.yaml` e o que ele inclui
+  (`!include`, `!include_dir_*`, pacotes), sem sair de `/config` e sem mostrar valores. Avisa sobre:
+  `trusted_networks` aberto para fora ou com entrada sem tela de login, `trusted_proxies` aberto
+  demais, `legacy_api_password`, CORS liberado para qualquer site, falta de bloqueio de IP após
+  tentativas de login, senhas e tokens escritos direto no YAML (fora do `secrets.yaml`) e
+  `shell_command`/`command_line` com template no comando.
+- **Versões e avisos de segurança do Home Assistant**: atualização pendente do Core, do OS e do
+  Supervisor, e avisos de segurança do Core que afetam a versão instalada, consultados na OSV (só o
+  nome `homeassistant` e a versão são enviados). A API do Supervisor passa a aceitar a leitura de
+  `/os/info`.
+- **Exposição dos add-ons na rede**: portas publicadas no host (com destaque para SSH, SMB, MQTT sem
+  TLS, bancos de dados, VNC e outras sensíveis), senha padrão ou fácil num add-on com porta aberta,
+  SSH com login por senha, algoritmos antigos ou encaminhamento de portas, e Samba aceitando redes
+  de fora ou com SMB1. As senhas são comparadas só em memória e nunca aparecem no relatório.
+- DOCS: a seção "Limitações" dizia que os cards não eram comparados com a release; eles são, quando
+  têm registro no HACS.
+
 ## 0.38.1
 
 - **Achado corrigido não fica mais preso como "achado da varredura anterior"**: o auditor mantém os

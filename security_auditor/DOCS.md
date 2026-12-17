@@ -259,6 +259,38 @@ The finding goes to the component that owns the folder (card, integration or `ww
 findings. Card files that integrity confirmed identical to an official release (an example `secrets.yaml`
 in `dist/`, the release `.zip`) are left out: they belong to the author and are already public on GitHub.
 
+### Home Assistant itself
+
+The findings show up in the component table with the **System** type: "configuracao_ha" for the
+configuration and "homeassistant" for the versions. Since they do not depend on an installed
+component, only full scans redo these checks; partial scans repeat the last full scan's result.
+
+**Configuration.** The auditor reads `configuration.yaml` and what it includes (`!include`,
+`!include_dir_*` and the packages under `homeassistant: packages:`), without leaving `/config` and
+without reading `secrets.yaml` (that one is only used for masking). No value goes into the report:
+a secret shows up only as file, line and key name.
+
+| Rule | What it indicates | Severity |
+|---|---|---|
+| `auditor.ha.redes-confiaveis-amplas` | `trusted_networks` provider that lets anyone from any address (`0.0.0.0/0`) or a public range in without a password | Critical (any address) / High |
+| `auditor.ha.proxy-confiavel-amplo` | `use_x_forwarded_for` with `trusted_proxies` open to any address or a public range: another IP can be faked | High (any address) / Medium |
+| `auditor.ha.senha-api-legada` | `legacy_api_password` provider or `api_password`: a single password, with no user, with administrator access | High |
+| `auditor.ha.segredo-no-yaml` | password, token or key written directly in a configuration file, outside `secrets.yaml` (one finding per file, with the keys and lines) | Medium |
+| `auditor.ha.comando-com-template` | `shell_command` or `command_line` with a template in the command: a value from outside can become an extra command | Medium |
+| `auditor.ha.cors-qualquer-origem` | `cors_allowed_origins` with `"*"` | Medium |
+| `auditor.ha.login-sem-tela` | `trusted_networks` with `allow_bypass_login`: anyone on the local network gets in without a login screen | Medium |
+| `auditor.ha.sem-bloqueio-ip` | no `login_attempts_threshold` (HA's default bans nobody) or `ip_ban_enabled: false` | Low with a reverse proxy or own certificate / Info |
+
+Files outside `configuration.yaml` (ESPHome, YAML dashboards) are not read.
+
+**Versions and security advisories.** Through the Supervisor API, the auditor reads the Core, OS and
+Supervisor versions, and creates a **Low** finding for each pending update. Then it queries
+[OSV](https://osv.dev) for Home Assistant Core security advisories that affect the installed version
+(the GitHub advisories of `home-assistant/core`). The query sends only the package name
+(`homeassistant`) and the version. Each advisory becomes a finding with the advisory's own severity
+and the version that fixes it. Alerts from `alerts.home-assistant.io` are left out: HA already shows
+them under Settings → Repairs.
+
 ### Other add-ons (through the Supervisor API)
 
 The Security Auditor itself is left out (permissions, code, image and traffic): it identifies itself
@@ -274,6 +306,19 @@ through `/addons/self/info`. Its permissions are explained in
 | `host_network`, host D-Bus, Home Assistant API, `manager` role, security rating ≤ 2 | Medium |
 | `auth_api`, `backup`/`homeassistant` roles, other capabilities, rating 3, pending update | Low |
 | Device access, generic AppArmor profile, local or third-party add-on | Info |
+
+**Ports and options.** Also from `/addons/<slug>/info`. Options can hold passwords: they are compared
+only in memory, and the report shows only the option name.
+
+| Rule | What it indicates | Severity |
+|---|---|---|
+| `auditor.addon.senha-fraca` | password option with a value from the list of the most common ones (`admin`, `123456`…) on an add-on with an open port | High |
+| `auditor.addon.ssh-senha` | SSH add-on with port 22 open and password login | Medium |
+| `auditor.addon.samba-redes-amplas` | Samba with `allow_hosts` outside the local network | Medium |
+| `auditor.addon.samba-smb1` | Samba with `compatibility_mode` (turns on SMB1) | Medium |
+| `auditor.addon.porta-sensivel` | SSH, Telnet, FTP, SMB, MQTT without TLS, database, VNC, RDP, Docker API or Portainer port published on the host | Low |
+| `auditor.addon.ssh-compatibilidade`, `auditor.addon.ssh-encaminhamento` | SSH with old algorithms or port forwarding on | Low |
+| `auditor.addon.portas-abertas` | other ports published on the host | Info |
 
 **Source code.** The auditor looks for the add-on's code on GitHub (the repository in the `url`
 field and the store repository), trying the tag of the installed version and, as a last resort,
@@ -709,7 +754,7 @@ it needs:
 | Permission | Why |
 |---|---|
 | `map: homeassistant_config` **read-only** at `/config` | Read integrations, `www/`, the Marketplace/HACS registry (`.storage/marketplace.*` or `.storage/hacs.*`) and `secrets.yaml` (the latter only to mask its values; see [Secrets](#secrets)). Writing to `/config` is not possible. |
-| `hassio_api: true` with `hassio_role: manager` | List add-ons and read permissions, statistics, store repositories and host IPs. The `default` role only allows endpoints ending in `/info`; listing add-ons (`/addons`), reading store repositories and **other** add-ons' statistics (`/stats`) requires `manager`. **That role would allow changes**, so the read-only guarantee is in the code: the Supervisor client only does `GET`, and only on a fixed list of paths (`/addons`, `/addons/<slug>/info`, `/addons/<slug>/stats`, `/store`, `/store/repositories`, `/info`, `/core/info`, `/supervisor/info`, `/network/info`). Any other path is refused before leaving the add-on. |
+| `hassio_api: true` with `hassio_role: manager` | List add-ons and read permissions, statistics, store repositories and host IPs. The `default` role only allows endpoints ending in `/info`; listing add-ons (`/addons`), reading store repositories and **other** add-ons' statistics (`/stats`) requires `manager`. **That role would allow changes**, so the read-only guarantee is in the code: the Supervisor client only does `GET`, and only on a fixed list of paths (`/addons`, `/addons/<slug>/info`, `/addons/<slug>/stats`, `/store`, `/store/repositories`, `/info`, `/core/info`, `/os/info`, `/supervisor/info`, `/network/info`). Any other path is refused before leaving the add-on. |
 | `homeassistant_api: true` | Publish the sensors and warn about installs. The client only accepts writing `sensor.security_auditor_*` entities, creating notifications whose id starts with `security_auditor_` and firing the `security_auditor_alerta` event; it does not read or control other entities. |
 | `ingress: true` | Show the report in the sidebar, with HA's own login. The web server only accepts connections from Ingress (`172.30.32.2`), uses a strict CSP and an anti-CSRF token on every action. No port is opened on the network. |
 | `apparmor: true` with its own profile | See below. |
@@ -746,6 +791,7 @@ outbound connections are downloads and queries to vulnerability databases, plus 
 | `raw.githubusercontent.com` (`hagezi/dns-blocklists`) | Download the threat list (whole file, every 12 h; nothing is sent) | Auditor (Python) |
 | `api.osv.dev` | Query vulnerabilities of the requirements (sends only package name and version) | pip-audit |
 | `api.osv.dev` | Check whether a requirement is a catalogued malicious package (sends only the package name) | Auditor (Python) |
+| `api.osv.dev` | Home Assistant Core security advisories (sends only `homeassistant` and the installed version) | Auditor (Python) |
 | Image registries (`ghcr.io`, Docker Hub and whichever registry each add-on uses) | Download image manifests and layers | Trivy |
 | `mirror.gcr.io`, `ghcr.io` | Download Trivy's vulnerability database | Trivy |
 | `generativelanguage.googleapis.com` (Gemini) or `api.anthropic.com` (Claude) | Only with `ia_provedor` set and only when you click **Ask the AI**: sends **only the host (domain or IP) name** and its public data (DNS and RDAP) | Auditor (Python) |
@@ -788,7 +834,8 @@ Read this before concluding that "everything is clean":
 - **Integrity only proves the file is the same as the release.** If the official release itself is
   malicious (compromised repository), integrity passes; static analysis is the other layer.
   Manually installed integrations, with no GitHub repository, cannot be compared. Cards in
-  `www/community/` go through static analysis, but are **not** compared with the release yet.
+  `www/community/` are compared with the release when they are registered in HACS; manually
+  installed ones are not.
 - **Add-on source code may not match the image.** Add-on repositories rarely have per-version tags;
   without a tag, the analysed code is `HEAD`. For add-ons with a prebuilt image, the image may have
   been built from different code than what is published; the Trivy image scan only partly covers

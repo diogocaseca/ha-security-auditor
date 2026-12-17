@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .addon_exposure import AddonExposureScanner
 from .addon_image import AddonImageScanner
 from .addon_perms import AddonPermissionsScanner
 from .addon_source import AddonSourceScanner
@@ -9,6 +10,8 @@ from .base import ScanContext, Scanner
 from .blocklist import BlocklistScanner
 from .code_threats import CodeThreatScanner
 from .deps import DependencyScanner
+from .ha_config import HaConfigScanner
+from .ha_versions import HaVersionsScanner
 from .integrity import IntegrityScanner
 from .obfuscation import ObfuscationScanner
 from .public_files import PublicFilesScanner
@@ -36,8 +39,12 @@ def default_scanners() -> list[Scanner]:
         RepoSignalsScanner(),
         # Domínios citados no código contra a lista de ameaças (baixada do GitHub, comparada aqui)
         CodeThreatScanner(),
+        # O próprio Home Assistant: configuração (arquivos locais) e versões/avisos de segurança do Core
+        HaConfigScanner(),
+        HaVersionsScanner(),
         # Fase 2: outros add-ons
         AddonPermissionsScanner(),
+        AddonExposureScanner(),  # portas abertas e opções que enfraquecem o acesso
         AddonSourceScanner(),
         TrafficScanner(),
         AddonImageScanner(),  # por último: é a etapa mais demorada

@@ -269,6 +269,39 @@ Links simbólicos não são seguidos, e cada componente gera no máximo 30 desse
 cards que a integridade confirmou iguais aos de uma release oficial (um `secrets.yaml` de exemplo em
 `dist/`, o `.zip` da release) ficam de fora: são do autor e já estão públicos no GitHub.
 
+### O próprio Home Assistant
+
+Os achados aparecem na tabela de componentes com o tipo **Sistema**: "configuracao_ha" para a
+configuração e "homeassistant" para as versões. Como não dependem de um componente instalado, só
+as varreduras completas refazem essas verificações; as parciais repetem o resultado da última
+completa.
+
+**Configuração.** O auditor lê o `configuration.yaml` e o que ele inclui (`!include`,
+`!include_dir_*` e os pacotes de `homeassistant: packages:`), sem sair de `/config` e sem ler o
+`secrets.yaml` (esse só serve para mascarar). Nenhum valor vai para o relatório: um segredo
+aparece só como arquivo, linha e nome da chave.
+
+| Regra | O que indica | Severidade |
+|---|---|---|
+| `auditor.ha.redes-confiaveis-amplas` | provedor `trusted_networks` que deixa entrar sem senha quem vem de qualquer endereço (`0.0.0.0/0`) ou de uma faixa pública | Crítica (qualquer endereço) / Alta |
+| `auditor.ha.proxy-confiavel-amplo` | `use_x_forwarded_for` com `trusted_proxies` aberto para qualquer endereço ou faixa pública: dá para fingir outro IP | Alta (qualquer endereço) / Média |
+| `auditor.ha.senha-api-legada` | provedor `legacy_api_password` ou `api_password`: uma senha única, sem usuário, com acesso de administrador | Alta |
+| `auditor.ha.segredo-no-yaml` | senha, token ou chave escritos direto num arquivo da configuração, fora do `secrets.yaml` (um achado por arquivo, com as chaves e linhas) | Média |
+| `auditor.ha.comando-com-template` | `shell_command` ou `command_line` com template no comando: um valor vindo de fora pode virar um comando extra | Média |
+| `auditor.ha.cors-qualquer-origem` | `cors_allowed_origins` com `"*"` | Média |
+| `auditor.ha.login-sem-tela` | `trusted_networks` com `allow_bypass_login`: quem está na rede local entra sem tela de login | Média |
+| `auditor.ha.sem-bloqueio-ip` | sem `login_attempts_threshold` (o padrão do HA não bloqueia ninguém) ou `ip_ban_enabled: false` | Baixa com proxy reverso ou certificado próprio / Informativa |
+
+Os arquivos de fora do `configuration.yaml` (ESPHome, painéis em YAML) não são lidos.
+
+**Versões e avisos de segurança.** Pela API do Supervisor, o auditor lê as versões do Core, do OS e
+do Supervisor, e gera um achado **Baixo** para cada atualização pendente. Depois, consulta na
+[OSV](https://osv.dev) os avisos de segurança do Home Assistant Core que afetam a versão instalada
+(os avisos do GitHub do `home-assistant/core`). A consulta envia só o nome do pacote
+(`homeassistant`) e a versão. Cada aviso vira um achado com a severidade do próprio aviso e a
+versão que corrige. Os alertas de `alerts.home-assistant.io` não entram: o próprio HA já os mostra
+em Configurações → Reparos.
+
 ### Outros add-ons (via API do Supervisor)
 
 O próprio Security Auditor fica de fora (permissões, código, imagem e tráfego): ele se
@@ -284,6 +317,19 @@ identifica por `/addons/self/info`. As permissões dele estão explicadas em
 | `host_network`, D-Bus do host, API do Home Assistant, papel `manager`, nota de segurança ≤ 2 | Média |
 | `auth_api`, papéis `backup`/`homeassistant`, outras capacidades, nota 3, atualização pendente | Baixa |
 | Acesso a dispositivos, perfil AppArmor genérico, add-on local ou de terceiros | Informativa |
+
+**Portas e opções.** Também a partir de `/addons/<slug>/info`. As opções podem ter senhas: elas são
+comparadas só em memória, e o relatório mostra só o nome da opção.
+
+| Regra | O que indica | Severidade |
+|---|---|---|
+| `auditor.addon.senha-fraca` | opção de senha com valor da lista das mais comuns (`admin`, `123456`…) num add-on com porta aberta | Alta |
+| `auditor.addon.ssh-senha` | add-on de SSH com a porta 22 aberta e login por senha | Média |
+| `auditor.addon.samba-redes-amplas` | Samba com `allow_hosts` fora da rede local | Média |
+| `auditor.addon.samba-smb1` | Samba com `compatibility_mode` (liga o SMB1) | Média |
+| `auditor.addon.porta-sensivel` | porta de SSH, Telnet, FTP, SMB, MQTT sem TLS, banco de dados, VNC, RDP, API do Docker ou Portainer publicada no host | Baixa |
+| `auditor.addon.ssh-compatibilidade`, `auditor.addon.ssh-encaminhamento` | SSH com algoritmos antigos ou encaminhamento de portas ligado | Baixa |
+| `auditor.addon.portas-abertas` | outras portas publicadas no host | Informativa |
 
 **Código-fonte.** O auditor procura o código do add-on no GitHub (repositório do campo `url`
 e repositório da loja), tentando a tag da versão instalada e, por último, o `HEAD`. Se o código
@@ -717,7 +763,7 @@ necessário:
 | Permissão | Por quê |
 |---|---|
 | `map: homeassistant_config` **somente leitura** em `/config` | Ler integrações, `www/`, o registro do Marketplace/HACS (`.storage/marketplace.*` ou `.storage/hacs.*`) e o `secrets.yaml` (este último só para mascarar os valores; veja [Segredos](#segredos)). Não é possível escrever em `/config`. |
-| `hassio_api: true` com `hassio_role: manager` | Listar os add-ons e ler permissões, estatísticas, repositórios da loja e IPs do host. O papel `default` só libera endpoints terminados em `/info`; listar os add-ons (`/addons`), ler os repositórios da loja e as estatísticas de **outros** add-ons (`/stats`) exige `manager`. **Esse papel permitiria alterações**, por isso a garantia de leitura está no código: o cliente do Supervisor só faz `GET`, e só numa lista fixa de caminhos (`/addons`, `/addons/<slug>/info`, `/addons/<slug>/stats`, `/store`, `/store/repositories`, `/info`, `/core/info`, `/supervisor/info`, `/network/info`). Qualquer outro caminho é recusado antes de sair do add-on. |
+| `hassio_api: true` com `hassio_role: manager` | Listar os add-ons e ler permissões, estatísticas, repositórios da loja e IPs do host. O papel `default` só libera endpoints terminados em `/info`; listar os add-ons (`/addons`), ler os repositórios da loja e as estatísticas de **outros** add-ons (`/stats`) exige `manager`. **Esse papel permitiria alterações**, por isso a garantia de leitura está no código: o cliente do Supervisor só faz `GET`, e só numa lista fixa de caminhos (`/addons`, `/addons/<slug>/info`, `/addons/<slug>/stats`, `/store`, `/store/repositories`, `/info`, `/core/info`, `/os/info`, `/supervisor/info`, `/network/info`). Qualquer outro caminho é recusado antes de sair do add-on. |
 | `homeassistant_api: true` | Publicar os sensores e avisar sobre instalações. O cliente só aceita gravar entidades `sensor.security_auditor_*`, criar notificações com id começando por `security_auditor_` e disparar o evento `security_auditor_alerta`; não lê nem controla outras entidades. |
 | `ingress: true` | Mostrar o relatório na barra lateral, com o login do próprio HA. O servidor web só aceita conexões vindas do Ingress (`172.30.32.2`), usa CSP restritiva e token anti-CSRF no botão "Varrer agora". Nenhuma porta é aberta na rede. |
 | `apparmor: true` com perfil próprio | Ver abaixo. |
@@ -754,6 +800,7 @@ O auditor **nunca envia dados da sua instalação para serviços externos por co
 | `raw.githubusercontent.com` (`hagezi/dns-blocklists`) | Baixar a lista de ameaças (arquivo inteiro, a cada 12 h; nada é enviado) | Auditor (Python) |
 | `api.osv.dev` | Consultar vulnerabilidades dos requirements (envia só nome e versão do pacote) | pip-audit |
 | `api.osv.dev` | Ver se um requisito é pacote malicioso catalogado (envia só o nome do pacote) | Auditor (Python) |
+| `api.osv.dev` | Avisos de segurança do Home Assistant Core (envia só `homeassistant` e a versão instalada) | Auditor (Python) |
 | Registros das imagens (`ghcr.io`, Docker Hub e o registro que cada add-on usar) | Baixar manifesto e camadas das imagens | Trivy |
 | `mirror.gcr.io`, `ghcr.io` | Baixar a base de vulnerabilidades do Trivy | Trivy |
 | `generativelanguage.googleapis.com` (Gemini) ou `api.anthropic.com` (Claude) | Só com `ia_provedor` preenchido e só quando você clica em **Perguntar à IA**: envia **só o host (domínio ou IP)** e os dados públicos dele (DNS e RDAP) | Auditor (Python) |
@@ -798,8 +845,8 @@ Leia antes de concluir que "está tudo limpo":
 - **Integridade só prova que o arquivo é igual à release.** Se a própria release oficial for
   maliciosa (repositório comprometido), a integridade passa; a análise estática é a outra
   camada. Integrações instaladas manualmente, sem repositório no GitHub, não podem ser
-  comparadas. Os cards de `www/community/` passam pela análise estática, mas ainda **não** são
-  comparados com a release.
+  comparadas. Os cards de `www/community/` são comparados com a release quando têm registro no
+  HACS; os instalados à mão, não.
 - **Código-fonte de add-ons pode não corresponder à imagem.** Repositórios de add-ons raramente
   têm tag por versão; sem tag, o código analisado é o do `HEAD`. Para add-ons com imagem pronta,
   a imagem pode ter sido construída de um código diferente do publicado; a varredura da imagem
