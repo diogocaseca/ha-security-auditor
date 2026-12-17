@@ -75,6 +75,7 @@ class Options:
     ai_web_search: bool = False  # a IA pesquisa na web antes de responder (custa mais por consulta)
     community_blocklist: bool = True  # baixar a lista negra comunitária (assinada)
     watch_installs: bool = True  # varrer logo depois de instalar/atualizar um componente
+    users_scan: bool = False  # ler o .storage/auth (usuários, MFA, tokens); só com a opção ligada
     watch_interval_minutes: int = 2  # intervalo da conferência do que está instalado
     alert_min_level: str = "alta"  # critica | alta | media | baixa | desligado
     execution_modes: frozenset[str] = frozenset(DEFAULT_EXECUTION_MODES)
@@ -129,6 +130,7 @@ class Options:
             ai_web_search=bool(raw.get("ia_pesquisa_web", False)),
             community_blocklist=bool(raw.get("lista_comunitaria", True)),
             watch_installs=bool(raw.get("verificar_instalacoes", True)),
+            users_scan=bool(raw.get("verificar_usuarios", False)),
             watch_interval_minutes=max(1, min(60, int(raw.get("intervalo_verificacao_minutos", 2)))),
             alert_min_level=_alert_level(raw.get("aviso_nivel_minimo")),
             execution_modes=_parse_modes(raw.get("modo_execucao")),

@@ -11,6 +11,7 @@ from .blocklist import BlocklistScanner
 from .code_threats import CodeThreatScanner
 from .deps import DependencyScanner
 from .ha_config import HaConfigScanner
+from .ha_users import HaUsersScanner
 from .ha_versions import HaVersionsScanner
 from .integrity import IntegrityScanner
 from .obfuscation import ObfuscationScanner
@@ -42,6 +43,7 @@ def default_scanners() -> list[Scanner]:
         # O próprio Home Assistant: configuração (arquivos locais) e versões/avisos de segurança do Core
         HaConfigScanner(),
         HaVersionsScanner(),
+        HaUsersScanner(),  # só com verificar_usuarios ligado
         # Fase 2: outros add-ons
         AddonPermissionsScanner(),
         AddonExposureScanner(),  # portas abertas e opções que enfraquecem o acesso

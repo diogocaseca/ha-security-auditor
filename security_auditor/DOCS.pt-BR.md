@@ -302,6 +302,28 @@ do Supervisor, e gera um achado **Baixo** para cada atualização pendente. Depo
 versão que corrige. Os alertas de `alerts.home-assistant.io` não entram: o próprio HA já os mostra
 em Configurações → Reparos.
 
+**Usuários e tokens (opção `verificar_usuarios`, desligada por padrão).** Lê o `.storage/auth` e
+os arquivos dos módulos de verificação em duas etapas (`auth_module.totp` e `auth_module.notify`).
+São os arquivos mais sensíveis da instalação, por isso a leitura copia só uma lista fechada de
+campos e descarta o resto na hora:
+
+- **usuários:** nome, se é dono, se está ativo, se é administrador e se tem login com senha;
+- **tokens:** tipo, nome do cliente, data de criação e último uso;
+- **MFA:** só quais usuários têm um módulo configurado.
+
+O token, a chave de assinatura (`jwt_key`), o último IP usado, os nomes de login, o hash da senha
+e os segredos do MFA nunca saem da função de leitura. Com a opção desligada, esses arquivos nem são
+abertos. Os achados aparecem no componente "usuarios_ha" e trazem os nomes dos usuários e dos
+clientes dos tokens (por exemplo, "Node-RED"), que vão junto quando você exporta o relatório.
+
+| Regra | O que indica | Severidade |
+|---|---|---|
+| `auditor.ha.admin-sem-mfa` | administradores com login por senha e sem verificação em duas etapas | Média |
+| `auditor.ha.token-sem-uso` | token de longa duração nunca usado (criado há mais de 30 dias) ou sem uso há mais de 90 dias | Baixa |
+| `auditor.ha.usuario-inativo` | usuário ativo, com login por senha, sem acesso há mais de 6 meses | Baixa |
+| `auditor.ha.tokens-longa-duracao` | lista dos tokens de longa duração (cliente, usuário, criação e último uso), para conferir se reconhece cada um | Informativa |
+| `auditor.ha.muitos-admins` | mais de 3 administradores | Informativa |
+
 ### Outros add-ons (via API do Supervisor)
 
 O próprio Security Auditor fica de fora (permissões, código, imagem e tráfego): ele se
@@ -423,6 +445,7 @@ O uso é cobrado pelo provedor, na sua conta.
 | `stats_interval_minutes` | `5` | Intervalo de coleta de CPU/memória/rede. `0` desativa. |
 | `limite_arquivo_mb` | `6` | Tamanho máximo (1 a 64 MB) de cada arquivo na análise de código. Maiores aparecem como "Arquivo grande não analisado". Mais alto deixa a varredura mais lenta e usa mais memória. |
 | `lista_comunitaria` | `true` | Baixa e usa a [lista negra comunitária](#lista-negra) assinada. |
+| `verificar_usuarios` | `false` | Lê o `.storage/auth` para verificar [usuários e tokens](#o-próprio-home-assistant): MFA dos administradores, tokens esquecidos e usuários inativos. |
 | `verificar_instalacoes` | `true` | Verificar instalações e atualizações logo em seguida. Veja [Instalações e atualizações](#instalações-e-atualizações). |
 | `intervalo_verificacao_minutos` | `2` | De quanto em quanto tempo (1 a 60 minutos) o auditor olha o que está instalado. É uma conferência leve; só varre quando algo mudou. |
 | `aviso_nivel_minimo` | `alta` | Nível mínimo que gera notificação depois de uma instalação ou de uma atualização: `critica`, `alta`, `media`, `baixa` ou `desligado` (sem notificação). |
@@ -826,7 +849,9 @@ Tokens, senhas e o conteúdo do `secrets.yaml` **nunca** vão para o log nem par
 - formatos conhecidos são mascarados mesmo sem estar no `secrets.yaml`: JWT (inclusive os
   tokens de longa duração do HA), tokens do GitHub, AWS, Slack, Telegram e Google, chaves
   privadas PEM, senhas em URLs (`usuario:senha@host`) e atribuições como `password = "..."`;
-- o mesmo filtro é aplicado a toda mensagem de log, de qualquer biblioteca.
+- o mesmo filtro é aplicado a toda mensagem de log, de qualquer biblioteca;
+- com `verificar_usuarios` ligado, os tokens, chaves e segredos do `.storage/auth` e do MFA são
+  descartados na leitura e nem chegam ao mascaramento.
 
 O mascaramento distingue código de valores: `token = open(...)` aparece normalmente, para não
 esconder a evidência de um achado.

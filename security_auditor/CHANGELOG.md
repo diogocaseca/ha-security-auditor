@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.40.0
+
+- **Usuários e tokens (opção nova `verificar_usuarios`, desligada por padrão)**: lê o `.storage/auth`
+  e os arquivos de MFA para apontar administradores sem verificação em duas etapas, tokens de longa
+  duração nunca usados ou sem uso há mais de 90 dias, usuários ativos sem acesso há mais de 6 meses e
+  mais de 3 administradores, além de listar os tokens de longa duração para você conferir. A leitura
+  copia só uma lista fechada de campos (nomes, datas, tipo e cliente dos tokens). O token, a chave de
+  assinatura, o último IP, os nomes de login, o hash da senha e os segredos do MFA são descartados na
+  hora. Os testes conferem que nenhum deles aparece no relatório, no JSON salvo, no HTML ou no log.
+  Com a opção desligada, os arquivos nem são abertos.
+
 ## 0.39.0
 
 - **Configuração do próprio Home Assistant**: o auditor lê o `configuration.yaml` e o que ele inclui

@@ -52,6 +52,9 @@ configuration:
   lista_comunitaria:
     name: Community blocklist
     description: Downloads the signed list of reported components from GitHub and compares it locally. Nothing about your installation is sent.
+  verificar_usuarios:
+    name: Check users and tokens
+    description: Reads .storage/auth to point out administrators without two-factor authentication, old or never used long-lived tokens and inactive users. Only names, dates and counts are kept; tokens and secrets are dropped while reading. Off by default.
   verificar_instalacoes:
     name: Check installs and updates
     description: Periodically checks whether an integration, frontend card or add-on was installed or updated and scans only that component right away.

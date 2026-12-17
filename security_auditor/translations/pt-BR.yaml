@@ -79,6 +79,12 @@ configuration:
     description: >-
       Baixa do GitHub a lista de componentes reportados (assinada; só é usada se a
       assinatura for válida) e compara localmente. Nada sobre a instalação é enviado.
+  verificar_usuarios:
+    name: Verificar usuários e tokens
+    description: >-
+      Lê o .storage/auth para apontar administradores sem verificação em duas etapas, tokens
+      de longa duração antigos ou nunca usados e usuários inativos. Só nomes, datas e contagens
+      são guardados; os tokens e os segredos são descartados na leitura. Desligado por padrão.
   verificar_instalacoes:
     name: Verificar instalações e atualizações
     description: >-

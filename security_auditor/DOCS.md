@@ -291,6 +291,28 @@ Supervisor versions, and creates a **Low** finding for each pending update. Then
 and the version that fixes it. Alerts from `alerts.home-assistant.io` are left out: HA already shows
 them under Settings → Repairs.
 
+**Users and tokens (`verificar_usuarios` option, off by default).** Reads `.storage/auth` and the
+files of the two-factor authentication modules (`auth_module.totp` and `auth_module.notify`). These
+are the most sensitive files of the installation, so reading copies only a closed list of fields and
+drops the rest right away:
+
+- **users:** name, whether they are the owner, active, an administrator, and have a password login;
+- **tokens:** type, client name, creation date and last use;
+- **MFA:** only which users have a module set up.
+
+The token, the signing key (`jwt_key`), the last IP used, the login names, the password hash and the
+MFA secrets never leave the reading function. With the option off, these files are not even opened.
+The findings show up under the "usuarios_ha" component and carry the names of the users and of the
+token clients (for example, "Node-RED"), which go along when you export the report.
+
+| Rule | What it indicates | Severity |
+|---|---|---|
+| `auditor.ha.admin-sem-mfa` | administrators with a password login and no two-factor authentication | Medium |
+| `auditor.ha.token-sem-uso` | long-lived token never used (created more than 30 days ago) or unused for more than 90 days | Low |
+| `auditor.ha.usuario-inativo` | active user with a password login and no access for more than 6 months | Low |
+| `auditor.ha.tokens-longa-duracao` | list of long-lived tokens (client, user, creation and last use), to check you recognise each one | Info |
+| `auditor.ha.muitos-admins` | more than 3 administrators | Info |
+
 ### Other add-ons (through the Supervisor API)
 
 The Security Auditor itself is left out (permissions, code, image and traffic): it identifies itself
@@ -415,6 +437,7 @@ language.
 | `stats_interval_minutes` | `5` | CPU/memory/network collection interval. `0` turns it off. |
 | `limite_arquivo_mb` | `6` | Maximum size (1 to 64 MB) of each file in the code analysis. Larger ones show up as "Large file not analysed". Higher makes the scan slower and use more memory. |
 | `lista_comunitaria` | `true` | Download and use the signed [community blocklist](#blocklist). |
+| `verificar_usuarios` | `false` | Read `.storage/auth` to check [users and tokens](#home-assistant-itself): administrators' MFA, forgotten tokens and inactive users. |
 | `verificar_instalacoes` | `true` | Check installs and updates right away. See [Installs and updates](#installs-and-updates). |
 | `intervalo_verificacao_minutos` | `2` | How often (1 to 60 minutes) the auditor looks at what is installed. It is a light check; it only scans when something changed. |
 | `aviso_nivel_minimo` | `alta` | Minimum level that creates a notification after an install or an update: `critica`, `alta`, `media`, `baixa` or `desligado` (no notification). |
@@ -816,7 +839,9 @@ Tokens, passwords and the contents of `secrets.yaml` **never** go to the log or 
 - known formats are masked even when they are not in `secrets.yaml`: JWT (including HA long-lived
   tokens), GitHub, AWS, Slack, Telegram and Google tokens, PEM private keys, passwords in URLs
   (`user:password@host`) and assignments such as `password = "..."`;
-- the same filter is applied to every log message, from any library.
+- the same filter is applied to every log message, from any library;
+- with `verificar_usuarios` on, the tokens, keys and secrets in `.storage/auth` and the MFA files are
+  dropped while reading and never even reach masking.
 
 Masking tells code apart from values: `token = open(...)` shows normally, so the evidence of a
 finding is not hidden.
