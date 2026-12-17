@@ -62,9 +62,8 @@ Or manually:
 2. Install **HA Security Auditor**, start it and turn on **Show in sidebar**.
 3. The first scan starts on its own; afterwards use **Scan now** whenever you want.
 
-> **Experimental project.** New versions come out often and the rules are still being tuned on real
-> installations, so the app shows as *experimental* in the store. False positives are expected:
-> please report them in the repository's *issues*.
+> **False positives happen.** The rules are tuned on real installations and new versions come out
+> often. If a finding does not make sense, please report it in the repository's *issues*.
 
 The images (amd64 and aarch64) are built by GitHub Actions from this repository, signed with
 Cosign and published at `ghcr.io/diogocaseca/security-auditor`.

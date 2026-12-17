@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.40.1
+
+- O app deixa de aparecer como *experimental* na loja (saiu o `stage: experimental` do
+  `config.yaml`). O aviso do README sobre falsos positivos continua, sem falar em fase experimental.
+
 ## 0.40.0
 
 - **Usuários e tokens (opção nova `verificar_usuarios`, desligada por padrão)**: lê o `.storage/auth`

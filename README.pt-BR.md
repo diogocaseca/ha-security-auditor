@@ -61,9 +61,8 @@ Ou manualmente:
 2. Instale **HA Security Auditor**, inicie e ative **Mostrar na barra lateral**.
 3. A primeira varredura começa sozinha; depois use **Varrer agora** quando quiser.
 
-> **Projeto em fase experimental.** Novas versões saem com frequência e as regras ainda estão sendo
-> ajustadas a partir de instalações reais; por isso o app aparece como *experimental* na loja.
-> Falsos positivos são esperados: reporte nas *issues* do repositório.
+> **Falsos positivos acontecem.** As regras são ajustadas a partir de instalações reais e novas
+> versões saem com frequência. Se um achado não fizer sentido, reporte nas *issues* do repositório.
 
 As imagens (amd64 e aarch64) são montadas pelo GitHub Actions a partir deste repositório, assinadas
 com Cosign e publicadas em `ghcr.io/diogocaseca/security-auditor`.
