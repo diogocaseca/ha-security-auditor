@@ -286,7 +286,7 @@ aparece só como arquivo, linha e nome da chave.
 | `auditor.ha.redes-confiaveis-amplas` | provedor `trusted_networks` que deixa entrar sem senha quem vem de qualquer endereço (`0.0.0.0/0`) ou de uma faixa pública | Crítica (qualquer endereço) / Alta |
 | `auditor.ha.proxy-confiavel-amplo` | `use_x_forwarded_for` com `trusted_proxies` aberto para qualquer endereço ou faixa pública: dá para fingir outro IP | Alta (qualquer endereço) / Média |
 | `auditor.ha.senha-api-legada` | provedor `legacy_api_password` ou `api_password`: uma senha única, sem usuário, com acesso de administrador | Alta |
-| `auditor.ha.segredo-no-yaml` | senha, token ou chave escritos direto num arquivo da configuração, fora do `secrets.yaml` (um achado por arquivo, com as chaves e linhas) | Média |
+| `auditor.ha.segredo-no-yaml` | senha, token ou chave escritos direto num arquivo YAML da configuração, fora do `secrets.yaml` (um achado por arquivo, com as chaves e linhas). Arquivos `.json` incluídos, como o `SERVICE_ACCOUNT.json` do Google Assistant, são de credencial por natureza e ficam de fora | Média |
 | `auditor.ha.comando-com-template` | `shell_command` ou `command_line` com template no comando: um valor vindo de fora pode virar um comando extra | Média |
 | `auditor.ha.cors-qualquer-origem` | `cors_allowed_origins` com `"*"` | Média |
 | `auditor.ha.login-sem-tela` | `trusted_networks` com `allow_bypass_login`: quem está na rede local entra sem tela de login | Média |

@@ -275,7 +275,7 @@ a secret shows up only as file, line and key name.
 | `auditor.ha.redes-confiaveis-amplas` | `trusted_networks` provider that lets anyone from any address (`0.0.0.0/0`) or a public range in without a password | Critical (any address) / High |
 | `auditor.ha.proxy-confiavel-amplo` | `use_x_forwarded_for` with `trusted_proxies` open to any address or a public range: another IP can be faked | High (any address) / Medium |
 | `auditor.ha.senha-api-legada` | `legacy_api_password` provider or `api_password`: a single password, with no user, with administrator access | High |
-| `auditor.ha.segredo-no-yaml` | password, token or key written directly in a configuration file, outside `secrets.yaml` (one finding per file, with the keys and lines) | Medium |
+| `auditor.ha.segredo-no-yaml` | password, token or key written directly in a YAML configuration file, outside `secrets.yaml` (one finding per file, with the keys and lines). Included `.json` files, such as Google Assistant's `SERVICE_ACCOUNT.json`, are credential files by nature and are left out | Medium |
 | `auditor.ha.comando-com-template` | `shell_command` or `command_line` with a template in the command: a value from outside can become an extra command | Medium |
 | `auditor.ha.cors-qualquer-origem` | `cors_allowed_origins` with `"*"` | Medium |
 | `auditor.ha.login-sem-tela` | `trusted_networks` with `allow_bypass_login`: anyone on the local network gets in without a login screen | Medium |

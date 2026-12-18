@@ -97,6 +97,8 @@ async def test_plain_secrets_in_included_files_without_the_values(tmp_path):
 homeassistant:
   packages: !include_dir_named packages
 automation: !include automations.yaml
+google_assistant:
+  service_account: !include SERVICE_ACCOUNT.json
 notify:
   - platform: smtp
     password: !secret smtp
@@ -117,6 +119,8 @@ camera:
     still_image_url: http://x
 """,
         "secrets.yaml": "smtp: NaoDeveAparecerNunca\n",
+        # Arquivo de credencial dedicado (Google Assistant): não é segredo fora do lugar.
+        "SERVICE_ACCOUNT.json": '{"type": "service_account", "private_key": "-----BEGIN PRIVATE KEY-----x"}',
     })
     plain = sorted((f for f in found if f.rule_id == "auditor.ha.segredo-no-yaml"), key=lambda f: f.file)
     assert [(f.file, f.line, f.extra["chaves"]) for f in plain] == [

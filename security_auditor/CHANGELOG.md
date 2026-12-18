@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40.2
+
+- **"Senha ou token escritos direto" só nos arquivos YAML**: o `SERVICE_ACCOUNT.json` do Google
+  Assistant, incluído com `!include` como manda a documentação do HA, aparecia com o `private_key`
+  como segredo fora do lugar (Médio). Arquivos `.json` incluídos são de credencial por natureza, como
+  o `secrets.yaml`, e ficam de fora.
+
 ## 0.40.1
 
 - O app deixa de aparecer como *experimental* na loja (saiu o `stage: experimental` do

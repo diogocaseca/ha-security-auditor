@@ -354,7 +354,10 @@ def _plain_secrets(tree: Any, key: str = "") -> list[tuple[str, Val]]:
     elif isinstance(tree, list):
         for v in tree:
             out += _plain_secrets(v, key)
-    elif isinstance(tree, Val) and key and _SECRET_KEY.search(key) and tree.tag is None:
+    # Só arquivos YAML: um .json incluído (ex.: SERVICE_ACCOUNT.json do Google Assistant) é um arquivo de
+    # credencial dedicado, que a documentação do HA manda guardar assim, como o secrets.yaml.
+    elif (isinstance(tree, Val) and key and _SECRET_KEY.search(key) and tree.tag is None
+          and tree.file.lower().endswith((".yaml", ".yml"))):
         text = tree.text.strip()
         if (isinstance(tree.value, str) and text.lower() not in _PLACEHOLDERS and "{{" not in text
                 and "{%" not in text):
