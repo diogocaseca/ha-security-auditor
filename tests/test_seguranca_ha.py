@@ -264,3 +264,40 @@ async def test_config_findings_go_through_the_engine_and_report(paths, storage, 
     for lang in ("pt", "en"):
         html = render_html(result, status={}, history=[], csrf_token="t", lang=lang)
         assert "configuracao_ha" in html and "SenhaMqttEscritaNoYaml" not in html
+
+
+def _http_store(stable, pending=None):
+    return json.dumps({"version": 3, "minor_version": 2, "key": "http", "data": {
+        "stable": {**stable, "created_at": "2026-12-01T00:00:00+00:00", "error": None, "error_message": None},
+        "pending": pending, "yaml_migration_done": True}})
+
+
+async def test_http_settings_from_the_ui_store(tmp_path):
+    # HA 2026.12: o http: saiu do YAML e fica em .storage/http (ajustado pela interface). Em 21/12 o auditor dizia
+    # "login_attempts_threshold não definido" com o bloqueio ligado e 5 tentativas na interface.
+    base = {"configuration.yaml": "default_config:\n"}
+    found, _ = await _config(tmp_path, {**base, ".storage/http": _http_store(
+        {"server_port": 8123, "cors_allowed_origins": ["https://cast.home-assistant.io"], "ip_ban_enabled": True,
+         "login_attempts_threshold": 5, "use_x_frame_options": True})})
+    assert found == []
+
+
+async def test_ui_store_wins_over_old_yaml_and_pending_is_used(tmp_path):
+    found, _ = await _config(tmp_path, {
+        "configuration.yaml": "http:\n  login_attempts_threshold: 5\n",  # ignorado pelo HA depois da migração
+        ".storage/http": _http_store(
+            {"ip_ban_enabled": True, "login_attempts_threshold": 5},
+            pending={"ip_ban_enabled": True, "login_attempts_threshold": -1, "use_x_forwarded_for": True,
+                     "trusted_proxies": ["0.0.0.0/0"], "created_at": "x", "error": None, "error_message": None}),
+    })
+    r = _by_rule(found)
+    assert r["proxy-confiavel-amplo"].file == ".storage/http" and r["proxy-confiavel-amplo"].line is None
+    assert "ilimitadas (login_attempts_threshold: -1)" in r["sem-bloqueio-ip"].explanation
+    assert r["sem-bloqueio-ip"].severity == Severity.LOW  # proxy reverso: acesso de fora
+
+
+async def test_failed_pending_falls_back_to_stable(tmp_path):
+    found, _ = await _config(tmp_path, {"configuration.yaml": "default_config:\n", ".storage/http": _http_store(
+        {"ip_ban_enabled": True, "login_attempts_threshold": 5},
+        pending={"login_attempts_threshold": -1, "error": "bind", "error_message": "porta ocupada"})})
+    assert found == []

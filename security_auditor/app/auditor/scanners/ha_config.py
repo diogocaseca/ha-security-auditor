@@ -13,6 +13,7 @@ Verifica:
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -46,7 +47,7 @@ class Val:
 
     value: Any
     file: str
-    line: int
+    line: int | None  # None: veio de um arquivo JSON (.storage/http), sem linha
     tag: str | None = None  # "!secret", "!env_var"... (None para valores comuns)
 
     @property
@@ -193,7 +194,7 @@ class HaConfigScanner:
             return []
         ctx.register_component(ComponentType.SYSTEM, COMPONENT, nome="Configuração do Home Assistant",
                                nome_en="Home Assistant configuration", arquivos=len(reader.files))
-        found = check(tree)
+        found = check(tree, http_store(ctx.paths.config_dir))
         # Um segredo achado no YAML entra no mascaramento: se aparecer em outro lugar do relatório, sai mascarado.
         ctx.masker.add_known(*_plain_secret_values(tree))
         return found
@@ -209,10 +210,43 @@ def _finding(rule: str, sev: Severity, pt: tuple[str, str, str], en: tuple[str, 
     )
 
 
-def check(tree: dict[str, Any]) -> list[Finding]:
+def _as_vals(value: Any, rel: str) -> Any:
+    if isinstance(value, dict):
+        return {str(k): _as_vals(v, rel) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_as_vals(v, rel) for v in value]
+    return Val(value, rel, None)
+
+
+def http_store(config_dir: Path) -> dict[str, Any] | None:
+    """Configuração HTTP salva pela interface (HA 2026.12+), em ``.storage/http``; None se não houver.
+
+    O arquivo guarda ``stable`` (a que funcionou) e ``pending`` (a que o usuário quer testar no próximo início).
+    O HA usa ``pending`` quando existe e não falhou; senão, ``stable``. Depois que o HA migra o ``http:`` do YAML
+    para cá (``yaml_migration_done``), o YAML é ignorado.
+    """
+    path = config_dir / ".storage" / "http"
+    try:
+        if not path.is_file() or path.stat().st_size > MAX_BYTES:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8")).get("data")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    pending, stable = data.get("pending"), data.get("stable")
+    active = pending if isinstance(pending, dict) and not pending.get("error") else stable
+    if not isinstance(active, dict):
+        return None
+    return _as_vals({k: v for k, v in active.items() if k not in ("created_at", "error", "error_message")},
+                    ".storage/http")
+
+
+def check(tree: dict[str, Any], stored_http: dict[str, Any] | None = None) -> list[Finding]:
     out: list[Finding] = []
-    # Sem http: o HA usa os padrões, e o padrão de login_attempts_threshold (-1) não bloqueia ninguém.
-    for http in _sections(tree, "http") or [{}]:
+    # HA 2026.12+: o http: vem da interface (.storage/http), e o do YAML é ignorado. Antes, do YAML; sem http:, o
+    # HA usa os padrões, e o padrão de login_attempts_threshold (-1) não bloqueia ninguém.
+    for http in [stored_http] if stored_http is not None else (_sections(tree, "http") or [{}]):
         if isinstance(http, dict):
             out += _check_http(http)
     providers = _get(tree, "homeassistant", "auth_providers")
@@ -268,21 +302,28 @@ def _check_http(http: dict[str, Any]) -> list[Finding]:
     ban_off = isinstance(ban, Val) and not _truthy(ban)
     no_limit = threshold is None or (isinstance(threshold, Val) and str(threshold.value).strip() in ("-1", "0"))
     if ban_off or no_limit:
-        what = "ip_ban_enabled: false" if ban_off else "login_attempts_threshold não definido"
-        what_en = "ip_ban_enabled: false" if ban_off else "login_attempts_threshold not set"
+        unlimited = isinstance(threshold, Val)
+        what = ("ip_ban_enabled: false" if ban_off else "tentativas de login ilimitadas (login_attempts_threshold: "
+                f"{threshold.text})" if unlimited else "login_attempts_threshold não definido")
+        what_en = ("ip_ban_enabled: false" if ban_off else "unlimited login attempts (login_attempts_threshold: "
+                   f"{threshold.text})" if unlimited else "login_attempts_threshold not set")
         out.append(_finding(
             "sem-bloqueio-ip", Severity.LOW if exposed else Severity.INFO,
             ("Sem bloqueio de IP após tentativas de login erradas",
              f"{what}: o HA não bloqueia quem erra a senha várias vezes, o que facilita tentar senhas em sequência. "
              + ("A configuração indica acesso de fora (proxy reverso ou certificado próprio)."
                 if exposed else "Pesa pouco se o HA não for acessado de fora pela internet."),
-             "Em http:, use ip_ban_enabled: true e login_attempts_threshold (por exemplo, 5)."),
+             ("Ligue o bloqueio de IP e defina as tentativas antes do bloqueio (por exemplo, 5). Desde o HA "
+             "2026.12 isso fica na seção Bloqueio de IP das configurações de HTTP, na interface; antes, em http: "
+             "no configuration.yaml (ip_ban_enabled e login_attempts_threshold).")),
             ("No IP ban after failed logins",
              f"{what_en}: HA does not ban whoever gets the password wrong many times, which makes guessing "
              "passwords easier. "
              + ("The configuration suggests access from outside (reverse proxy or own certificate)."
                 if exposed else "It matters little if HA is not reached from the internet."),
-             "Under http:, use ip_ban_enabled: true and login_attempts_threshold (for example, 5)."),
+             ("Turn on IP banning and set the attempts before a ban (for example, 5). Since HA 2026.12 this is in "
+             "the IP ban section of the HTTP settings, in the UI; before that, under http: in configuration.yaml "
+             "(ip_ban_enabled and login_attempts_threshold).")),
             ban if ban_off else (threshold if isinstance(threshold, Val) else None), "ip-ban", what))
     if "api_password" in http:
         out.append(_legacy(http.get("api_password") if isinstance(http.get("api_password"), Val) else None))

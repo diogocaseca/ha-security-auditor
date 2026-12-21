@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.40.4
+
+- **Opções de `http:` lidas de onde o HA 2026.12 as guarda**: desde essa versão, o bloqueio de IP, o
+  proxy reverso e o CORS são ajustados pela interface e ficam em `.storage/http`, e o `http:` do YAML é
+  ignorado depois da migração. O auditor só olhava o YAML e dizia "login_attempts_threshold não
+  definido" mesmo com o bloqueio ligado e 5 tentativas na interface. Agora, quando o `.storage/http`
+  existe, ele confere as opções de lá (a configuração pendente, se não falhou; senão, a estável). A
+  recomendação passa a apontar a seção Bloqueio de IP da interface, e o valor -1 aparece como
+  "tentativas de login ilimitadas".
+
 ## 0.40.3
 
 - **Integridade dos cards abre os anexos `.zip` da release**: o Mushroom v5.5.0 publica `mushroom.js` e

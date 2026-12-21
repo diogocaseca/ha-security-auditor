@@ -282,6 +282,11 @@ a secret shows up only as file, line and key name.
 | `auditor.ha.login-sem-tela` | `trusted_networks` with `allow_bypass_login`: anyone on the local network gets in without a login screen | Medium |
 | `auditor.ha.sem-bloqueio-ip` | no `login_attempts_threshold` (HA's default bans nobody) or `ip_ban_enabled: false` | Low with a reverse proxy or own certificate / Info |
 
+Since HA 2026.12, the `http:` options (IP ban, reverse proxy, CORS) are set in the UI and stored in
+`.storage/http`; once HA migrates the YAML `http:` there, the YAML one is ignored. When that file
+exists, the auditor checks its options (the pending configuration, if there is one and it has not
+failed; otherwise, the stable one) instead of the YAML.
+
 Files outside `configuration.yaml` (ESPHome, YAML dashboards) are not read.
 
 **Versions and security advisories.** Through the Supervisor API, the auditor reads the Core, OS and

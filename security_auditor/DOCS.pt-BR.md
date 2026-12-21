@@ -293,6 +293,11 @@ aparece só como arquivo, linha e nome da chave.
 | `auditor.ha.login-sem-tela` | `trusted_networks` com `allow_bypass_login`: quem está na rede local entra sem tela de login | Média |
 | `auditor.ha.sem-bloqueio-ip` | sem `login_attempts_threshold` (o padrão do HA não bloqueia ninguém) ou `ip_ban_enabled: false` | Baixa com proxy reverso ou certificado próprio / Informativa |
 
+Desde o HA 2026.12, as opções de `http:` (bloqueio de IP, proxy reverso, CORS) são ajustadas pela
+interface e ficam em `.storage/http`; depois que o HA migra o `http:` do YAML para lá, o do YAML é
+ignorado. Quando esse arquivo existe, o auditor confere as opções dele (a configuração pendente, se
+houver e não tiver falhado; senão, a estável) no lugar do YAML.
+
 Os arquivos de fora do `configuration.yaml` (ESPHome, painéis em YAML) não são lidos.
 
 **Versões e avisos de segurança.** Pela API do Supervisor, o auditor lê as versões do Core, do OS e
