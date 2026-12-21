@@ -41,7 +41,8 @@ MAX_SOURCE_FILE = 32 * 1024 * 1024
 MAX_ASSETS = 300
 MAX_ASSETS_BYTES = 128 * 1024 * 1024
 OTHER_RELEASES = 30  # releases do repositório consultadas para reconhecer arquivos de outras versões
-CACHE_FORMAT = 2  # 2: todos os anexos e os SHA-256 das outras releases
+CACHE_FORMAT = 3  # 2: todos os anexos e os SHA-256 das outras releases; 3: anexos .zip abertos em zips/
+MAX_ZIP_BYTES = 128 * 1024 * 1024  # total descompactado de cada .zip (contra "bombas" de compressão)
 _CODE_SUFFIXES = (".js", ".mjs", ".cjs")
 
 
@@ -109,6 +110,7 @@ async def fetch_card_sources(ctx: ScanContext, owner: str, name: str, refs: list
                     # Cache de uma versão anterior do auditor: aproveita o código já baixado e só completa
                     # os anexos (antes eram no máximo 20) e os SHA-256 das releases.
                     await _fetch_release(ctx, owner, name, ref, cached)
+                    await asyncio.to_thread(_unpack_zips, cached)
                     meta.write_text(json.dumps({**data, "formato": CACHE_FORMAT}), encoding="utf-8")
                 return ref, cached
         except (OSError, ValueError, json.JSONDecodeError):
@@ -129,6 +131,7 @@ async def fetch_card_sources(ctx: ScanContext, owner: str, name: str, refs: list
         out = work / "out"
         await asyncio.to_thread(_unpack_tree, tarball, src, out / "tree")
         await _fetch_release(ctx, owner, name, ref, out)
+        await asyncio.to_thread(_unpack_zips, out)
         (out / "meta.json").write_text(json.dumps({"created": time.time(), "ref": ref, "formato": CACHE_FORMAT}),
                                        encoding="utf-8")
         shutil.rmtree(cached, ignore_errors=True)
@@ -165,6 +168,22 @@ async def _fetch_release(ctx: ScanContext, owner: str, name: str, ref: str, out:
         await ctx.http.download(url, assets / asset_name, max_bytes=MAX_SOURCE_FILE)
     others = await _other_releases(ctx, owner, name, ref)
     (out / "digests.json").write_text(json.dumps({"atual": current, "outras": others}), encoding="utf-8")
+
+
+def _unpack_zips(out: Path) -> None:
+    """Abre os anexos .zip em ``out/zips/<anexo>/``: o HACS instala o conteúdo do zip quando a release o tem.
+
+    Ex.: o Mushroom v5.5.0 publica mushroom.js e mushroom.zip; o HACS instala o zip, com mushroom.js menor e a
+    pasta chunks/. Sem abrir o zip, os 66 arquivos apareciam como extras ou alterados.
+    """
+    for asset in sorted((out / "assets").glob("*.zip")):
+        dest = out / "zips" / asset.name
+        if dest.is_dir():
+            continue
+        try:
+            extract(asset, dest, max_total=MAX_ZIP_BYTES)
+        except Exception:  # noqa: BLE001 - zip inválido ou grande demais: compara só com o resto
+            shutil.rmtree(dest, ignore_errors=True)
 
 
 def _digest(asset: dict) -> str | None:
@@ -219,6 +238,14 @@ def _candidates(sources: Path, rel: str) -> list[Path]:
     paths = [sources / "tree" / "dist" / rel, sources / "tree" / rel]
     if "/" not in rel:
         paths.insert(0, sources / "assets" / rel)
+    zips = sources / "zips"
+    if zips.is_dir():
+        for root in sorted(zips.iterdir()):
+            # Conteúdo na raiz do zip ou dentro de uma pasta única (ex.: mushroom/…).
+            subdirs = [d for d in root.iterdir() if d.is_dir()] if root.is_dir() else []
+            paths.insert(0, root / rel)
+            if len(subdirs) == 1:
+                paths.insert(1, subdirs[0] / rel)
     return [p for p in paths if p.is_file()]
 
 
@@ -318,11 +345,11 @@ def _extra(comp: Component, rel: str, ref: str, repo: str, path: Path) -> Findin
         component=comp.name, component_type=ComponentType.FRONTEND, category="integridade",
         rule_id="auditor.integridade.card-arquivo-extra", severity=Severity.HIGH if code else Severity.LOW,
         title="Arquivo do card que não existe na release oficial",
-        explanation=(f"Este arquivo não está nos anexos da versão {ref} de {repo}, nem em dist/ ou na raiz do "
+        explanation=(f"Este arquivo não está nos anexos da versão {ref} de {repo} (nem dentro dos .zip), nem em dist/ ou na raiz do "
                      "repositório." + (" É código JavaScript, que roda no navegador." if code else "")),
         recommendation="Veja o que o arquivo contém e se algum recurso do painel o carrega.",
         en=en_text("Card file not present in the official release",
-                   f"This file is not in the assets of version {ref} of {repo}, nor in dist/ or the repository "
+                   f"This file is not in the assets of version {ref} of {repo} (not even inside the .zip files), nor in dist/ or the repository "
                    "root." + (" It is JavaScript code, which runs in the browser." if code else ""),
                    "Check what the file contains and whether any dashboard resource loads it."),
         file=f"{comp.rel_path}/{rel}", snippet=None, source="integridade",

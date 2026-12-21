@@ -188,4 +188,36 @@ async def test_old_cache_is_upgraded_without_downloading_the_source_again(tmp_pa
     gh.calls.clear()
     findings, _ = await _scan(paths, tmp_path, gh)
     assert findings == [] and not any("codeload" in c for c in gh.calls)
-    assert any("/releases/tags/" in c for c in gh.calls) and json.loads(meta.read_text())["formato"] == 2
+    assert any("/releases/tags/" in c for c in gh.calls) and json.loads(meta.read_text())["formato"] == 3
+
+
+def _zip_of(files: dict[str, bytes]) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+async def test_card_installed_from_the_release_zip(tmp_path):
+    # Mushroom v5.5.0: a release tem mushroom.js (bundle inteiro) e mushroom.zip (mushroom.js menor + chunks/).
+    # O HACS instalou o zip; os arquivos dele apareciam como extras ou alterados (66 achados Altos em 21/12).
+    small, chunk = b"import('./chunks/editor-AbC.js');\n", b"export const x = 1;\n"
+    paths, gh = _setup(tmp_path, {"meu-card.js": small, "chunks/editor-AbC.js": chunk}, routes={
+        "https://codeload.github.com/dono/meu-card/tar.gz/v2.0.0": _tar_of("meu-card-2.0.0", {"README.md": b"#\n"}),
+        "https://api.github.com/repos/dono/meu-card/releases/tags/v2.0.0": {"assets": [
+            {"name": "meu-card.js", "browser_download_url": "https://github.com/dono/meu-card/meu-card.js"},
+            {"name": "meu-card.zip", "browser_download_url": "https://github.com/dono/meu-card/meu-card.zip"}]},
+        "https://github.com/dono/meu-card/meu-card.js": JS,
+        "https://github.com/dono/meu-card/meu-card.zip": _zip_of({"meu-card.js": small, "chunks/editor-AbC.js": chunk}),
+    })
+    findings, status = await _scan(paths, tmp_path, gh)
+    assert findings == [] and status == "verificada contra dono/meu-card@v2.0.0"
+    # Um chunk adulterado continua sendo apontado, comparado com o do zip.
+    (paths.config_dir / "www/community/meu-card/chunks/editor-AbC.js").write_bytes(chunk + b"fetch('//x.evil');\n")
+    findings, _ = await _scan(paths, tmp_path, gh)
+    assert [(f.rule_id, f.file) for f in findings] == [
+        ("auditor.integridade.card-alterado", "www/community/meu-card/chunks/editor-AbC.js")]

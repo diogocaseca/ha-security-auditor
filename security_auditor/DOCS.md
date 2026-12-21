@@ -216,8 +216,9 @@ installed version from GitHub and compares it file by file with SHA-256:
 - no identifiable repository (manual install) = Low; version not found in the repository = Info.
 
 **HACS cards** (`www/community/<repository>`) are checked too, against the version HACS recorded.
-Each installed file is compared with the file of the same name in the release assets, in `dist/` or
-in the repository root (where HACS takes it from). The `.js.gz` copies HACS creates are unpacked and
+Each installed file is compared with the file of the same name in the release assets (including inside
+the `.zip` files, which HACS installs with subfolders such as `chunks/`), in `dist/` or in the
+repository root (where HACS takes it from). The `.js.gz` copies HACS creates are unpacked and
 compared with their `.js`: Home Assistant serves the `.gz` instead of the original, so a different
 `.gz` would swap the code that runs in the browser. Modified or extra JavaScript, or different
 `.gz` = High; other modified or extra file (README, image…) = Low. Cards not registered in HACS are

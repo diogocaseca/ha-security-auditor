@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.40.3
+
+- **Integridade dos cards abre os anexos `.zip` da release**: o Mushroom v5.5.0 publica `mushroom.js` e
+  `mushroom.zip`, e o HACS instalou o zip (um `mushroom.js` menor e a pasta `chunks/`). Como o auditor
+  só comparava com os anexos soltos, `dist/` e a raiz do repositório, os 66 arquivos apareciam como
+  extras ou alterados (66 achados Altos). Agora o conteúdo dos `.zip` também conta como oficial, com
+  limite de tamanho descompactado. Um arquivo adulterado dentro de `chunks/` continua sendo apontado.
+
 ## 0.40.2
 
 - **"Senha ou token escritos direto" só nos arquivos YAML**: o `SERVICE_ACCOUNT.json` do Google

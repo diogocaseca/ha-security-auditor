@@ -226,8 +226,9 @@ versão instalada e compara arquivo a arquivo por SHA-256:
   repositório = Informativa.
 
 **Cards do HACS** (`www/community/<repositório>`) também são conferidos, contra a versão que o HACS
-registrou. Cada arquivo instalado é comparado com o de mesmo nome nos anexos da release, em `dist/`
-ou na raiz do repositório (de onde o HACS o tira). As cópias `.js.gz` que o HACS cria são
+registrou. Cada arquivo instalado é comparado com o de mesmo nome nos anexos da release (inclusive dentro
+dos `.zip`, que o HACS instala com subpastas como `chunks/`), em `dist/` ou na raiz do repositório
+(de onde o HACS o tira). As cópias `.js.gz` que o HACS cria são
 descompactadas e comparadas com o `.js` delas: o Home Assistant serve o `.gz` no lugar do original,
 então um `.gz` diferente trocaria o código que roda no navegador. JavaScript alterado ou extra, ou
 `.gz` diferente = Alta; outro arquivo alterado ou extra (README, imagem…) = Baixa. Cards sem registro
