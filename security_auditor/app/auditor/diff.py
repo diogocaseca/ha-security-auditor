@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
+from .capabilities import DERIVED, INCOMPLETE_RULE
 from .models import ScanResult
 
 # Achados que descrevem eventos de um intervalo ("picos desde a última varredura"), não problemas do componente:
@@ -9,11 +12,16 @@ from .models import ScanResult
 EVENT_RULES = frozenset({"auditor.addon.pico-trafego-saida"})
 
 
-def compare(current: ScanResult, previous: ScanResult | None) -> None:
+def compare(current: ScanResult, previous: ScanResult | None,
+            unfinished: Collection[tuple[str, str, str]] = ()) -> None:
     """Marca ``is_new`` nos achados e preenche ``current.resolved``.
 
     Sem varredura anterior, nada é marcado como novo: a primeira varredura
     é a linha de base.
+
+    ``unfinished``: (tipo, componente, arquivo) que o Semgrep não terminou nesta rodada. Um achado do Semgrep que
+    sumiu de um deles não foi conferido, então não conta como resolvido; nem a cadeia do mesmo componente, que
+    pode ter saído só por falta dele.
     """
     if previous is None:
         current.previous_scan_id = None
@@ -30,6 +38,12 @@ def compare(current: ScanResult, previous: ScanResult | None) -> None:
         cur_fps.add(fp)
         f.is_new = fp not in prev_fps
 
+    gone = [f for f in previous.findings if f.fingerprint not in cur_fps]
+    unchecked = {f.fingerprint for f in gone if (f.component_type, f.component, f.file) in unfinished
+                 and f.rule_id != INCOMPLETE_RULE and "semgrep" in f.extra.get("sources", [f.source])}
+    affected = {(f.component_type, f.component) for f in gone if f.fingerprint in unchecked}
+    unchecked |= {f.fingerprint for f in gone if f.category in DERIVED and (f.component_type, f.component) in affected}
+
     current.resolved = [
         {
             "fingerprint": f.fingerprint,
@@ -42,6 +56,6 @@ def compare(current: ScanResult, previous: ScanResult | None) -> None:
             "severity_label": f.severity.label,
             "file": f.file,
         }
-        for f in previous.findings
-        if f.fingerprint not in cur_fps and not f.suppressed and f.rule_id not in EVENT_RULES
+        for f in gone
+        if f.fingerprint not in unchecked and not f.suppressed and f.rule_id not in EVENT_RULES
     ]

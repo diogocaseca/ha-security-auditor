@@ -207,6 +207,9 @@ class ScanEngine:
 
     def _finalize(self, result: ScanResult, ctx: ScanContext) -> None:
         self._keep_unfinished(result, ctx)
+        # Antes de agrupar por componente: depois, o achado agrupado só traz o tipo de erro de um dos arquivos.
+        unfinished = {(f.component_type, f.component, f.file) for f in result.findings
+                      if f.rule_id == INCOMPLETE_RULE and f.file and f.extra.get("erro") in RULE_NOT_RUN}
         result.findings = _group_repeats(_dedupe(result.findings))
         _note_official(result.findings, ctx.official_files)
         cap_test_files(result.findings)
@@ -226,7 +229,7 @@ class ScanEngine:
                                               reliable=_code_analysis_ran(result), only=only)
         self._sanitize(result)
         apply_allowlist(result.findings, self.options.allowlist + tuple(self.storage.ignore_entries()))
-        compare(result, self.storage.load_latest())
+        compare(result, self.storage.load_latest(), unfinished)
         result.components = summarize(result.findings, ctx.components)
         self._discovery_dates(result)
 
@@ -304,6 +307,8 @@ _KEPT_NOTE = (("(Achado da varredura anterior: nesta rodada o Semgrep não termi
                "since.)"))
 
 
+# Erros do Semgrep em que uma regra (ou todas) não rodou no arquivo. Erro de sintaxe não entra: nele as regras rodam.
+RULE_NOT_RUN = frozenset({"Timeout", "Tempo esgotado", "Out of memory", "Falha do Semgrep"})
 RULES_VERSION = "versao_regras"  # em extra: versão do auditor (e das regras) que gerou o achado
 
 _OFFICIAL_NOTE = ((" Arquivo igual ao publicado pelo autor na release oficial (conferido pela verificação de "

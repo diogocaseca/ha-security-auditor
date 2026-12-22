@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.40.5
+
+- **Nova tentativa também nos arquivos analisados em cópia**: o Semgrep não consegue abrir parte dos `.js`
+  no HA, e o auditor os analisa numa cópia. Quando o tempo de uma regra estourava na cópia, o arquivo
+  ficava sem a nova tentativa com mais tempo da 0.38.0 (18 de 26 componentes numa varredura real). Agora
+  ele entra na mesma fila, dentro do mesmo tempo total.
+- **Achado não conferido não aparece mais como resolvido**: quando o tempo ou a memória acaba num arquivo, um
+  achado anterior dele que saiu do relatório (depois de atualizar o auditor, por exemplo) não entra em
+  "Resolvidos", nem a cadeia que ele formava.
+
 ## 0.40.4
 
 - **Opções de `http:` lidas de onde o HA 2026.12 as guarda**: desde essa versão, o bloqueio de IP, o

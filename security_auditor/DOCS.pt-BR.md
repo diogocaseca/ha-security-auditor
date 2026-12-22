@@ -148,10 +148,12 @@ anterior, os achados anteriores do Semgrep nesse arquivo continuam no relatório
 varredura anterior". Sem isso, um achado e a cadeia que ele formava sumiam numa rodada e voltavam na
 seguinte. Só é mantido o que foi achado pela mesma versão do auditor: depois de uma atualização, um
 achado que a regra nova não encontra mais (um falso positivo corrigido, por exemplo) sai do relatório.
+Se o tempo ou a memória acabou no arquivo, o achado que sai assim não entra em "Resolvidos", porque não foi
+conferido; se ele ainda existir, volta como novo quando o Semgrep terminar o arquivo.
 
 **Nova tentativa nos arquivos que estouraram o tempo.** Na passada normal, cada regra tem 30 s por
 arquivo. Nos arquivos em que alguma regra passou disso, o Semgrep roda de novo, um arquivo por vez, com
-120 s por regra, dos menores para os maiores. A nova tentativa tem um tempo total por varredura (20 min;
+120 s por regra, dos menores para os maiores (inclusive os que o Semgrep só consegue ler numa cópia). A nova tentativa tem um tempo total por varredura (20 min;
 10 min no `modo_leve`) e espera o sistema desocupar, como as outras etapas pesadas. O arquivo que termina
 deixa de aparecer como analisado só em parte; o que não termina, ou não cabe no tempo, continua, e o
 achado diz qual dos dois aconteceu. Arquivos com erro de sintaxe ("PartialParsing", "Syntax error") não

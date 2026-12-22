@@ -104,6 +104,43 @@ async def test_second_attempt_respects_the_time_budget(tmp_path, monkeypatch):
     assert "não coube no tempo reservado" in f.explanation
 
 
+async def test_file_read_in_a_copy_also_gets_the_second_attempt(tmp_path, monkeypatch):
+    # No HA o Semgrep não abre parte dos .js; a análise é numa cópia, e o estouro de tempo dela ficava sem nova
+    # tentativa (22/12: 18 de 26 componentes).
+    done, slow, late, synt = (tmp_path / f"{n}.js" for n in ("a", "b", "c", "d"))
+    for n, f in enumerate((done, slow, late, synt)):
+        f.write_text("eval(x)\n" * (n + 1))
+    ctx = _ctx(tmp_path)
+    copies = ctx.workdir / static_mod.COPIES_DIR
+    retried: list[str] = []
+
+    async def fake_run_tool(args, **kw):
+        targets = [Path(a) for a in args if a.endswith(".js")]
+        if _rule_timeout(args) == static_mod.RETRY_RULE_TIMEOUT:
+            (t,) = targets
+            assert t.is_relative_to(copies) and t.read_text().startswith("eval")  # a cópia ainda existe
+            retried.append(t.name)
+            return ToolResult(1, json.dumps({"results": [_hit(t)], "errors": [_timeout(t)] if t.name == "b.js"
+                                             else []}), "")
+        if not targets[0].is_relative_to(copies):
+            return ToolResult(1, json.dumps({"results": [], "errors": [
+                {"type": "Other syntax error", "path": str(t), "message": "Permission denied"} for t in targets]}), "")
+        partial = [{"type": ["PartialParsing", []], "path": str(t), "message": "z"} for t in targets
+                   if t.name == "d.js"]
+        return ToolResult(1, json.dumps({"results": [], "errors": [_timeout(t) for t in targets] + partial}), "")
+
+    clock = iter([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    monkeypatch.setattr(static_mod, "_now", lambda: next(clock))
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    results, incomplete = await static_mod.run_semgrep(ctx, [done, slow, late, synt], ("javascript",))
+    assert retried == ["a.js", "b.js", "c.js", "d.js"]
+    assert sorted(r["path"] for r in results) == sorted(map(str, (done, slow, late, synt)))  # caminho original
+    assert set(incomplete) == {str(slow), str(synt)}
+    assert incomplete[str(slow)]["nova_tentativa"] == static_mod.RETRY_RULE_TIMEOUT
+    assert incomplete[str(synt)]["tipo"] == "PartialParsing"  # não volta o "Permission denied" do original
+    assert not copies.exists()
+
+
 def _incomplete(files: list[str]):
     f = make_finding(component="card", rule_id="auditor.analise-incompleta", severity=Severity.INFO, file=files[0],
                      snippet=None, explanation="O Semgrep não conseguiu analisar o arquivo inteiro (Timeout).",

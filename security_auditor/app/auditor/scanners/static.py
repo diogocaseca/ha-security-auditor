@@ -128,6 +128,7 @@ _MANUAL_REVIEW_EN = "If the component is not well known, review this file manual
 
 
 PHASE1_RULE_DIRS = ("python", "javascript")
+COPIES_DIR = "semgrep-compat"  # na pasta de trabalho
 
 
 async def run_semgrep(
@@ -165,10 +166,14 @@ async def run_semgrep(
                 timed_out.add(path)
             elif path not in other:
                 other[path] = _semgrep_error(err, path)
-    if retry := [Path(p) for p, err in incomplete.items() if p.endswith(".py") or _unreadable(err)]:
-        await _retry_in_copies(ctx, configs, extra, home, retry, results, incomplete)
-    if timed_out := {p for p in timed_out if p in incomplete}:
-        await _retry_timeouts(ctx, configs, extra, home, timed_out, other, results, incomplete)
+    copies: dict[str, str] = {}  # arquivo que o Semgrep não abre -> cópia em que alguma regra estourou o tempo
+    try:
+        if retry := [Path(p) for p, err in incomplete.items() if p.endswith(".py") or _unreadable(err)]:
+            copies = await _retry_in_copies(ctx, configs, extra, home, retry, other, results, incomplete)
+        if timed_out := {p for p in timed_out | set(copies) if p in incomplete}:
+            await _retry_timeouts(ctx, configs, extra, home, timed_out, other, results, incomplete, copies)
+    finally:
+        shutil.rmtree(ctx.workdir / COPIES_DIR, ignore_errors=True)
     return results, incomplete
 
 
@@ -180,13 +185,14 @@ def _rule_timeout(err: dict[str, Any]) -> bool:
 
 async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str], home: Path, files: set[str],
                           other: dict[str, dict[str, Any]], results: list[dict[str, Any]],
-                          incomplete: dict[str, dict[str, Any]]) -> None:
+                          incomplete: dict[str, dict[str, Any]], copies: dict[str, str]) -> None:
     """Nova tentativa, um arquivo por vez e com mais tempo por regra, nos arquivos em que alguma regra estourou.
 
     Qual regra estoura varia com a carga da máquina; com mais tempo, boa parte termina. Roda dentro de um
     orçamento total por varredura (menor no modo leve), dos arquivos menores para os maiores, e respeita o
     "esperar o sistema desocupar". Os resultados entram junto com os da primeira passada (sem repetir); o arquivo
     que terminou deixa de ser "analisado só em parte", a não ser que tenha outro erro (de sintaxe, por exemplo).
+    ``copies``: arquivos que o Semgrep não abre no lugar original; a tentativa usa a cópia.
     """
     budget = RETRY_BUDGET_LIGHT if ctx.profile.light else RETRY_BUDGET
     deadline = _now() + budget
@@ -201,9 +207,11 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
             break
         await ctx.pause()
         tried += 1
-        data = await _semgrep_resilient(ctx, configs, extra, home, [Path(path)], int(left),
+        target = copies.get(path, path)
+        data = await _semgrep_resilient(ctx, configs, extra, home, [Path(target)], int(left),
                                         rule_timeout=RETRY_RULE_TIMEOUT, threshold=0)
         for r in data.get("results", []):
+            r = {**r, "path": path}
             key = (r.get("path"), r.get("check_id"), (r.get("start") or {}).get("offset"))
             if key not in seen:
                 seen.add(key)
@@ -214,7 +222,7 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
             continue
         done += 1
         # Terminou; um erro que não é de tempo (sintaxe, por exemplo) continua valendo.
-        rest = next((_semgrep_error(e, path) for e in errors if not _rule_timeout(e)), None) or other.get(path)
+        rest = next((_semgrep_error(e, target) for e in errors if not _rule_timeout(e)), None) or other.get(path)
         if rest is not None:
             incomplete[path] = rest
         else:
@@ -342,12 +350,15 @@ def _unreadable(err: dict[str, Any]) -> bool:
 
 
 async def _retry_in_copies(ctx: ScanContext, configs: list[str], extra: list[str], home: Path,
-                           files: list[Path], results: list[dict[str, Any]],
-                           incomplete: dict[str, dict[str, Any]]) -> None:
+                           files: list[Path], other: dict[str, dict[str, Any]], results: list[dict[str, Any]],
+                           incomplete: dict[str, dict[str, Any]]) -> dict[str, str]:
     """Repete a análise numa cópia na pasta de trabalho: arquivos que o Semgrep não abriu e .py com a sintaxe nova
     de tipos (reescrita na forma antiga). Os achados voltam para o arquivo original; o que continuar com erro na
-    cópia fica como estava."""
-    work = ctx.workdir / "semgrep-compat"
+    cópia fica como estava.
+
+    Devolve {original: cópia} dos que o Semgrep só lê na cópia e em que alguma regra estourou o tempo, para a nova
+    tentativa com mais tempo. As outras cópias são apagadas aqui; estas, por quem chamou."""
+    work = ctx.workdir / COPIES_DIR
     copies: dict[str, str] = {}
     for n, original in enumerate(files):
         unreadable = _unreadable(incomplete.get(str(original)) or {})
@@ -369,21 +380,30 @@ async def _retry_in_copies(ctx: ScanContext, configs: list[str], extra: list[str
         copy.write_bytes(data)
         copies[str(copy)] = str(original)
     if not copies:
-        return
+        return {}
     data: dict[str, Any] = {"results": [], "errors": []}
-    try:
-        for batch, timeout in _batches([Path(c) for c in copies]):
-            await ctx.pause()
-            part = await _semgrep_resilient(ctx, configs, extra, home, batch, timeout)
-            data["results"] += part.get("results", [])
-            data["errors"] += part.get("errors", [])
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+    for batch, timeout in _batches([Path(c) for c in copies]):
+        await ctx.pause()
+        part = await _semgrep_resilient(ctx, configs, extra, home, batch, timeout)
+        data["results"] += part.get("results", [])
+        data["errors"] += part.get("errors", [])
     errors: dict[str, dict[str, Any]] = {}
+    not_time: dict[str, dict[str, Any]] = {}  # primeiro erro da cópia que não é estouro de tempo de regra
+    slow: dict[str, str] = {}
     for err in data.get("errors", []):
         path = err.get("path") or (err.get("spans") or [{}])[0].get("file")
-        if path in copies and copies[path] not in errors:
-            errors[copies[path]] = _semgrep_error(err, path)
+        if path not in copies:
+            continue
+        original = copies[path]
+        errors.setdefault(original, _semgrep_error(err, path))
+        if _rule_timeout(err):
+            slow[original] = path
+        else:
+            not_time.setdefault(original, _semgrep_error(err, path))
+    slow = {o: c for o, c in slow.items() if _unreadable(incomplete.get(o) or {})}
+    for copy_path, original in copies.items():
+        if original not in slow:
+            shutil.rmtree(Path(copy_path).parent, ignore_errors=True)
     fixed = {original for original in copies.values() if original not in errors}
     # Os achados da cópia valem quando ela foi analisada por inteiro ou quando o original nem foi aberto.
     use = fixed | {o for o in copies.values() if _unreadable(incomplete.get(o) or {})}
@@ -391,6 +411,9 @@ async def _retry_in_copies(ctx: ScanContext, configs: list[str], extra: list[str
     for original, err in errors.items():
         if _unreadable(incomplete.get(original) or {}):
             incomplete[original] = err
+            other.pop(original, None)  # era o "Permission denied" do original
+            if original in not_time:
+                other[original] = not_time[original]
     results[:] = [r for r in results if r.get("path") not in use]
     for r in data.get("results", []):
         original = copies.get(str(r.get("path")))
@@ -400,6 +423,7 @@ async def _retry_in_copies(ctx: ScanContext, configs: list[str], extra: list[str
         incomplete.pop(original, None)
     if fixed:
         _LOGGER.info("Semgrep: %d arquivo(s) analisados numa cópia na pasta de trabalho", len(fixed))
+    return slow
 
 
 _ERROR_LINE = re.compile(r"\bat line \S*?:(\d+)\b")

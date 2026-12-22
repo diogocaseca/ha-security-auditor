@@ -141,11 +141,13 @@ does not finish a file and the component has not changed since the previous scan
 findings in that file stay in the report, with the note "finding from the previous scan". Without this,
 a finding and the chain it formed disappeared in one scan and came back in the next. Only what the same
 auditor version found is kept: after an update, a finding the new rule no longer reports (a fixed false
-positive, for example) leaves the report.
+positive, for example) leaves the report. If time or memory ran out on the file, a finding that leaves
+this way is not listed under "Resolved", because it was not checked; if it still exists, it comes back as
+new when Semgrep finishes the file.
 
 **Second attempt on files that ran out of time.** In the normal pass each rule has 30 s per file. On
 files where a rule went over that, Semgrep runs again, one file at a time, with 120 s per rule, smallest
-files first. The second attempt has a total time per scan (20 min; 10 min with `modo_leve`) and waits for
+files first (including those Semgrep can only read in a copy). The second attempt has a total time per scan (20 min; 10 min with `modo_leve`) and waits for
 the system to calm down, like the other heavy steps. A file that finishes no longer shows as partially
 analysed; one that does not finish, or does not fit in the time, stays, and the finding says which of the
 two happened. Files with syntax errors ("PartialParsing", "Syntax error") do not change with more time

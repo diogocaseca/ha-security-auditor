@@ -92,3 +92,28 @@ async def test_kept_finding_keeps_its_origin_version(paths, storage, masker):
     for r in (second, third):
         (kept,) = [f for f in r.findings if f.rule_id == "auditor.js.eval-dinamico"]
         assert kept.extra["versao_regras"] == __version__
+
+
+async def test_finding_in_a_file_that_ran_out_of_time_is_not_resolved(paths, storage, masker, monkeypatch):
+    # 22/12: depois de atualizar o auditor, o eval do history-explorer-card saiu como "resolvido", mas o Semgrep
+    # só não tinha terminado o arquivo.
+    from auditor import engine as engine_mod
+
+    slow = _incomplete()
+    slow.extra["erro"] = "Timeout"
+    chain = make_finding(component="studio", rule_id="auditor.cadeia.escondido-e-perigoso", category="cadeia",
+                         severity=Severity.CRITICAL, file=None, line=None, snippet=None, source="auditor")
+    other = make_finding(component="studio", rule_id="auditor.js.eval-dinamico", category="execucao_dinamica",
+                         severity=Severity.MEDIUM, file="custom_components/studio/www/b.js", line=1,
+                         snippet="eval(y)", source="semgrep")
+    engine = _engine(paths, storage, masker, Options(), [Scanner([_eval(), other, _incomplete()])])
+    monkeypatch.setattr(engine_mod, "__version__", "0.40.3")
+    monkeypatch.setattr(engine_mod, "build_chains", lambda found: [chain])
+    await engine.run()
+    monkeypatch.setattr(engine_mod, "__version__", "0.40.4")
+    monkeypatch.setattr(engine_mod, "build_chains", lambda found: [])
+    engine.scanners = [Scanner([slow])]
+    second = await engine.run()
+    assert not any(f.rule_id == "auditor.js.eval-dinamico" for f in second.findings)
+    # Só o do arquivo que foi analisado por inteiro conta como resolvido.
+    assert [r["file"] for r in second.resolved] == ["custom_components/studio/www/b.js"]
