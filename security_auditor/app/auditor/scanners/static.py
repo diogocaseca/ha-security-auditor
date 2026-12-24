@@ -8,6 +8,7 @@ justamente nesses lugares.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -39,6 +40,12 @@ RETRY_RULE_TIMEOUT = 120
 # Orçamento total da nova tentativa por varredura (segundos): o que não couber continua "analisado só em parte".
 RETRY_BUDGET = 20 * 60
 RETRY_BUDGET_LIGHT = 10 * 60
+# Limites de cada arquivo na nova tentativa, para um que nunca termina não gastar o orçamento dos outros: o Semgrep
+# desiste do arquivo depois de tantas regras estourarem; o tempo total é a garantia se ele mesmo travar.
+RETRY_THRESHOLD = 2
+RETRY_FILE_TIMEOUT = 5 * 60
+RETRY_STATE = "nova_tentativa_semgrep.json"  # em cache: quando cada arquivo (pelo conteúdo) teve a última tentativa
+RETRY_STATE_DAYS = 90
 _now = time.monotonic  # relógio da nova tentativa (trocado nos testes)
 BANDIT_TIMEOUT = 900
 
@@ -189,8 +196,9 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
     """Nova tentativa, um arquivo por vez e com mais tempo por regra, nos arquivos em que alguma regra estourou.
 
     Qual regra estoura varia com a carga da máquina; com mais tempo, boa parte termina. Roda dentro de um
-    orçamento total por varredura (menor no modo leve), dos arquivos menores para os maiores, e respeita o
-    "esperar o sistema desocupar". Os resultados entram junto com os da primeira passada (sem repetir); o arquivo
+    orçamento total por varredura (menor no modo leve) e respeita o "esperar o sistema desocupar". A fila é um
+    rodízio entre varreduras: primeiro quem nunca teve tentativa (ou mudou), depois quem a teve há mais tempo;
+    no empate, os menores. Só por tamanho, os mesmos arquivos que nunca terminam gastavam o tempo toda vez. Os resultados entram junto com os da primeira passada (sem repetir); o arquivo
     que terminou deixa de ser "analisado só em parte", a não ser que tenha outro erro (de sintaxe, por exemplo).
     ``copies``: arquivos que o Semgrep não abre no lugar original; a tentativa usa a cópia.
     """
@@ -199,7 +207,10 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
     need = ctx.guard.min_free_mb / 2
     seen = {(r.get("path"), r.get("check_id"), (r.get("start") or {}).get("offset")) for r in results}
     done = tried = 0
-    for path in sorted(files, key=lambda p: _size(Path(p))):
+    state_path = ctx.paths.cache_dir / RETRY_STATE
+    last = _load_retry_state(state_path)
+    digests = {p: _digest(Path(p)) for p in files}
+    for path in sorted(files, key=lambda p: (last.get(digests[p], 0.0), _size(Path(p)), p)):
         left = deadline - _now()
         if left < RETRY_RULE_TIMEOUT:
             break
@@ -208,8 +219,12 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
         await ctx.pause()
         tried += 1
         target = copies.get(path, path)
-        data = await _semgrep_resilient(ctx, configs, extra, home, [Path(target)], int(left),
-                                        rule_timeout=RETRY_RULE_TIMEOUT, threshold=0)
+        # Antes de rodar: se a varredura for interrompida neste arquivo, a próxima começa por outro.
+        last[digests[path]] = time.time()
+        _save_retry_state(state_path, last)
+        data = await _semgrep_resilient(ctx, configs, extra, home, [Path(target)],
+                                        int(min(left, RETRY_FILE_TIMEOUT)),
+                                        rule_timeout=RETRY_RULE_TIMEOUT, threshold=RETRY_THRESHOLD)
         for r in data.get("results", []):
             r = {**r, "path": path}
             key = (r.get("path"), r.get("check_id"), (r.get("start") or {}).get("offset"))
@@ -233,6 +248,38 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
     for path in files:
         if path in incomplete and incomplete[path].get("tipo") == "Timeout" and "nova_tentativa" not in incomplete[path]:
             incomplete[path] = {**incomplete[path], "sem_tempo": True}
+
+
+def _digest(path: Path) -> str:
+    """Conteúdo do arquivo (sha256): um arquivo atualizado conta como nunca tentado."""
+    try:
+        with path.open("rb") as fh:
+            return hashlib.file_digest(fh, "sha256").hexdigest()
+    except OSError:
+        return str(path)
+
+
+def _load_retry_state(path: Path) -> dict[str, float]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    # Data no futuro (relógio acertado depois) deixaria o arquivo para sempre no fim da fila.
+    now = time.time()
+    return {k: float(v) for k, v in data.items()
+            if isinstance(v, int | float) and now - RETRY_STATE_DAYS * 86400 < v <= now}
+
+
+def _save_retry_state(path: Path, state: dict[str, float]) -> None:
+    tmp = path.with_suffix(".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(state), encoding="utf-8")
+        tmp.replace(path)
+    except OSError as err:
+        _LOGGER.warning("Não foi possível salvar a fila da nova tentativa do Semgrep: %s", err)
 
 
 def _size(path: Path) -> int:
@@ -678,8 +725,8 @@ def _incomplete_finding(comp: Any, rel: str, path: Path, err: dict[str, Any], me
         note_en += (f" A second attempt, with {seconds} s per rule, did not finish either; the previous scan's "
                     "findings in this file are kept if the component did not change.")
     elif err.get("sem_tempo"):
-        note += " A nova tentativa com mais tempo não coube no tempo reservado para ela nesta varredura."
-        note_en += " The second attempt with more time did not fit in the time set aside for it in this scan."
+        note += " A nova tentativa com mais tempo não coube no tempo reservado para ela nesta varredura; os que ficaram de fora têm prioridade na próxima."
+        note_en += " The second attempt with more time did not fit in the time set aside for it in this scan; the files left out go first next time."
     detail = f" Mensagem do Semgrep: {message}" if message else ""
     detail_en = f" Semgrep message: {message}" if message else ""
     return Finding(

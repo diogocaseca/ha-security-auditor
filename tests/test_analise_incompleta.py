@@ -92,6 +92,7 @@ async def test_kept_finding_keeps_its_origin_version(paths, storage, masker):
     for r in (second, third):
         (kept,) = [f for f in r.findings if f.rule_id == "auditor.js.eval-dinamico"]
         assert kept.extra["versao_regras"] == __version__
+        assert kept.explanation.count("Achado da varredura anterior") == 1  # a nota não se acumula
 
 
 async def test_finding_in_a_file_that_ran_out_of_time_is_not_resolved(paths, storage, masker, monkeypatch):

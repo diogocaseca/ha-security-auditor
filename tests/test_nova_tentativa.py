@@ -55,7 +55,7 @@ async def test_timed_out_rule_gets_a_second_attempt(tmp_path, monkeypatch):
                                                        ("javascript",))
     retries = [c for c in calls if c[1] == static_mod.RETRY_RULE_TIMEOUT]
     assert sorted(c[0][0] for c in retries) == sorted([str(card), str(other), str(fine2)])
-    assert all(c[2] == "0" for c in retries)
+    assert all(c[2] == str(static_mod.RETRY_THRESHOLD) for c in retries)
     assert str(card) not in incomplete  # terminou: deixa de ser "analisado só em parte"
     assert incomplete[str(other)]["tipo"] == "PartialParsing"  # o erro de sintaxe continua
     assert incomplete[str(fine2)]["tipo"] == "PartialParsing" and incomplete[str(fine2)]["linha"] == 7
@@ -102,6 +102,45 @@ async def test_second_attempt_respects_the_time_budget(tmp_path, monkeypatch):
     comp = type("C", (), {"name": "c", "component_type": "frontend"})
     f = _incomplete_finding(comp, "www/community/c/f1.js", files[1], incomplete[str(files[1])])
     assert "não coube no tempo reservado" in f.explanation
+
+
+async def test_queue_rotates_between_scans(tmp_path, monkeypatch):
+    # 24/12: doom e home-feed-card, os menores, falhavam em toda varredura e 24 componentes nunca tinham vez.
+    files = [tmp_path / f"f{n}.js" for n in range(3)]
+    for n, f in enumerate(files):
+        f.write_text("eval(x)\n" * (n + 1))
+    retried: list[str] = []
+    limits: list[int] = []
+    clock = [0.0]
+
+    async def fake_run_tool(args, **kw):
+        targets = [Path(a) for a in args if a.endswith(".js")]
+        if _rule_timeout(args) == static_mod.RETRY_RULE_TIMEOUT:
+            retried.append(targets[0].name)
+            limits.append(kw["timeout"])
+            clock[0] += static_mod.RETRY_BUDGET - 1  # um arquivo só gasta o orçamento
+        return ToolResult(1, json.dumps({"results": [], "errors": [_timeout(t) for t in targets]}), "")
+
+    wall = [1_800_000_000.0]
+    monkeypatch.setattr(static_mod, "_now", lambda: clock[0])
+    monkeypatch.setattr(static_mod.time, "time", lambda: wall[0])
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    ctx = _ctx(tmp_path)
+
+    async def scan():
+        wall[0] += 86400
+        await static_mod.run_semgrep(ctx, files, ("javascript",))
+
+    for _ in range(4):
+        await scan()
+    assert retried == ["f0.js", "f1.js", "f2.js", "f0.js"]  # cada um tem sua vez
+    assert set(limits) == {static_mod.RETRY_FILE_TIMEOUT}
+    files[2].write_text("eval(novo)\n" * 9)  # atualizado: volta para a frente
+    await scan()
+    assert retried[-1] == "f2.js"
+    (ctx.paths.cache_dir / static_mod.RETRY_STATE).write_text("{quebrado")  # estado ilegível: recomeça
+    await scan()
+    assert retried[-1] == "f0.js"
 
 
 async def test_file_read_in_a_copy_also_gets_the_second_attempt(tmp_path, monkeypatch):

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.40.6
+
+- **Rodízio na nova tentativa dos arquivos grandes**: a fila ia sempre dos menores para os maiores, e dois
+  arquivos que nunca terminam gastavam o tempo reservado em toda varredura; 24 de 26 componentes ficavam sem
+  vez. Agora vão primeiro os que nunca tiveram a tentativa (ou mudaram) e depois os que a tiveram há mais
+  tempo. Cada arquivo também tem um limite: duas regras estouradas ou 5 minutos.
+- A nota "Achado da varredura anterior" não se repete mais a cada varredura no mesmo achado.
+
 ## 0.40.5
 
 - **Nova tentativa também nos arquivos analisados em cópia**: o Semgrep não consegue abrir parte dos `.js`

@@ -263,9 +263,9 @@ class ScanEngine:
             f = Finding.from_dict(old.to_dict())
             f.suppressed, f.suppression_reason, f.suppressed_by, f.is_new = False, None, None, False
             f.extra["varredura_anterior"] = previous.scan_id
-            f.explanation = f"{f.explanation} {_KEPT_NOTE[0]}".strip()
+            f.explanation = _with_note(f.explanation, _KEPT_NOTE[0])
             if f.en and f.en.get("explanation"):
-                f.en["explanation"] = f"{f.en['explanation']} {_KEPT_NOTE[1]}"
+                f.en["explanation"] = _with_note(f.en["explanation"], _KEPT_NOTE[1])
             result.findings.append(f)
             current.add(f.fingerprint)
             kept += 1
@@ -292,6 +292,11 @@ class ScanEngine:
             self.storage.prune(self.options.report_retention)
         except OSError:
             _LOGGER.exception("Não foi possível salvar o relatório %s", result.scan_id)
+
+
+def _with_note(text: str, note: str) -> str:
+    """``text`` com ``note`` uma vez só no fim (um achado mantido por várias rodadas já vem com ela)."""
+    return f"{' '.join(text.replace(note, '').split())} {note}".strip()
 
 
 def _truncate(text: str | None) -> str | None:
