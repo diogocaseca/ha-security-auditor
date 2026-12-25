@@ -174,6 +174,7 @@ class ScanResult:
     version: str = ""
     kind: str = "completa"  # completa | parcial (instalação ou atualização)
     targets: list[dict[str, str]] = field(default_factory=list)  # parcial: [{tipo, nome, mudanca}]
+    details: dict[str, Any] = field(default_factory=dict)  # como rodou: modos, nova tentativa do Semgrep
 
     def counts(self, include_suppressed: bool = False) -> dict[str, int]:
         result = {sev.key: 0 for sev in Severity}
@@ -193,6 +194,7 @@ class ScanResult:
             "version": self.version,
             "kind": self.kind,
             "targets": self.targets,
+            "details": self.details,
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "status": self.status,
@@ -213,6 +215,7 @@ class ScanResult:
             version=data.get("version", ""),
             kind=data.get("kind", "completa"),
             targets=data.get("targets", []),
+            details=data.get("details") or {},
             started_at=data["started_at"],
             finished_at=data.get("finished_at"),
             status=data.get("status", "concluida"),

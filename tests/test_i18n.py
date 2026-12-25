@@ -194,3 +194,23 @@ def test_sensor_names_follow_language_but_ids_and_units_do_not():
     # Unidade e valor de estado não mudam (estatísticas e automações continuam funcionando).
     assert en["sensor.security_auditor_alertas_altos"][1]["unit_of_measurement"] == "achados"
     assert en["sensor.security_auditor_status"][0] == pt["sensor.security_auditor_status"][0] == "ocioso"
+
+
+async def test_report_header_says_how_the_scan_ran(client):
+    from auditor.models import ScanResult
+
+    c, h, storage = client
+    scan = ScanResult(scan_id="20261226T090002000000Z", started_at="2026-12-26T09:00:02+00:00",
+                      finished_at="2026-12-26T10:30:00+00:00", status="concluida",
+                      details={"modos": ["horario_fixo", "prioridade_baixa"],
+                               "nova_tentativa": {"na_fila": 43, "tentados": 12, "terminaram": 8,
+                                                  "reaproveitados": 9, "segundos": 1090}})
+    storage.save_scan(scan)
+    assert storage.load_latest().details == scan.details
+    html = await (await c.get("/", headers={"Accept-Language": "pt-BR"})).text()
+    en = await (await c.get("/", headers={"Accept-Language": "en"})).text()
+    assert ("Modos: horario_fixo, prioridade_baixa" in html) or ("Modes: horario_fixo, prioridade_baixa" in html)
+    assert "12 de 43 arquivos tentados, 8 terminaram, 9 reaproveitados" in html or "12 of 43 files tried" in html
+    assert "horario_fixo, prioridade_baixa" in en
+    exported = await (await c.get("/api/export.json")).json()
+    assert exported["relatorios"][0]["details"] == scan.details

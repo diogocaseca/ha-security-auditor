@@ -7,6 +7,7 @@ from pathlib import Path
 
 from auditor.engine import _note_official
 from auditor.models import Severity
+from auditor.resources import Profile
 from auditor.scanners import static as static_mod
 from auditor.scanners.static import _incomplete_finding
 from auditor.tools import ToolResult
@@ -89,11 +90,12 @@ async def test_second_attempt_respects_the_time_budget(tmp_path, monkeypatch):
         targets = [a for a in args if a.endswith(".js")]
         if _rule_timeout(args) == static_mod.RETRY_RULE_TIMEOUT:
             retried.extend(targets)
+            clock[0] = static_mod.RETRY_BUDGET
             return ToolResult(1, json.dumps({"results": [], "errors": []}), "")
         return ToolResult(1, json.dumps({"results": [], "errors": [_timeout(Path(t)) for t in targets]}), "")
 
-    clock = iter([0.0, 0.0, 10_000.0, 10_000.0, 10_000.0])
-    monkeypatch.setattr(static_mod, "_now", lambda: next(clock))
+    clock = [0.0]
+    monkeypatch.setattr(static_mod, "_now", lambda: clock[0])
     monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
     _, incomplete = await static_mod.run_semgrep(_ctx(tmp_path), files, ("javascript",))
     assert retried == [str(files[0])]  # o menor primeiro; depois o orçamento acabou
@@ -143,6 +145,105 @@ async def test_queue_rotates_between_scans(tmp_path, monkeypatch):
     assert retried[-1] == "f0.js"
 
 
+async def test_finished_file_is_reused_until_it_or_the_rules_change(tmp_path, monkeypatch):
+    done, slow = tmp_path / "a.js", tmp_path / "b.js"
+    done.write_text("eval(segredo_do_arquivo)\n")
+    slow.write_text("eval(x)\n" * 5)
+    calls: list[tuple[str, int]] = []
+
+    async def fake_run_tool(args, **kw):
+        targets = [Path(a) for a in args if a.endswith(".js")]
+        limit = _rule_timeout(args)
+        calls.extend((t.name, limit) for t in targets)
+        if limit == static_mod.RETRY_RULE_TIMEOUT and targets[0] == done:
+            hit = {**_hit(done, line=1, offset=3), "extra": {"lines": "eval(segredo_do_arquivo)",
+                                                          "metadata": {"titulo": "Eval"}}}
+            partial = {"type": ["PartialParsing", [{"path": str(done), "start": {"line": 9}}]], "path": str(done),
+                       "message": "y"}
+            return ToolResult(1, json.dumps({"results": [hit], "errors": [partial]}), "")
+        return ToolResult(1, json.dumps({"results": [], "errors": [_timeout(t) for t in targets]}), "")
+
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+
+    async def scan(ctx):
+        calls.clear()
+        results, incomplete = await static_mod.run_semgrep(ctx, [done, slow], ("javascript",))
+        assert [(r["path"], r["start"]["offset"], r["extra"]["metadata"]["titulo"]) for r in results] == [
+            (str(done), 3, "Eval")]
+        assert incomplete[str(done)]["tipo"] == "PartialParsing" and incomplete[str(done)]["linha"] == 9
+        assert incomplete[str(slow)]["nova_tentativa"] == static_mod.RETRY_RULE_TIMEOUT
+        return ctx.details["nova_tentativa"]
+
+    first = await scan(_ctx(tmp_path))
+    assert (first["na_fila"], first["tentados"], first["terminaram"], first["reaproveitados"]) == (2, 2, 1, 0)
+    state = _ctx(tmp_path).paths.cache_dir / static_mod.RETRY_STATE
+    assert "segredo_do_arquivo" not in state.read_text()  # nenhum trecho do arquivo é guardado
+    second = await scan(_ctx(tmp_path))
+    assert "a.js" not in {name for name, _ in calls}  # nem na primeira passada
+    assert (second["na_fila"], second["terminaram"], second["reaproveitados"]) == (1, 0, 1)
+    done.write_text("eval(outro)\n")  # mudou: roda de novo
+    assert (await scan(_ctx(tmp_path)))["reaproveitados"] == 0
+    monkeypatch.setattr(static_mod, "version", lambda name: "9.9")  # outro Semgrep: o guardado não vale
+    assert (await scan(_ctx(tmp_path)))["reaproveitados"] == 0
+
+
+async def test_out_of_memory_is_not_stored_as_finished(tmp_path, monkeypatch):
+    card = tmp_path / "a.js"
+    card.write_text("eval(x)\n")
+
+    async def fake_run_tool(args, **kw):
+        err = _timeout(card)
+        if _rule_timeout(args) == static_mod.RETRY_RULE_TIMEOUT:
+            err = {"type": "Out of memory", "path": str(card), "message": "m"}
+        return ToolResult(1, json.dumps({"results": [], "errors": [err]}), "")
+
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    for _ in range(2):
+        ctx = _ctx(tmp_path)
+        _, incomplete = await static_mod.run_semgrep(ctx, [card], ("javascript",))
+        assert incomplete[str(card)]["tipo"] == "Out of memory"
+        assert ctx.details["nova_tentativa"]["reaproveitados"] == 0
+
+
+async def test_waiting_for_the_system_does_not_use_the_budget(tmp_path, monkeypatch):
+    files = [tmp_path / f"f{n}.js" for n in range(3)]
+    for n, f in enumerate(files):
+        f.write_text("eval(x)\n" * (n + 1))
+    clock = [0.0]
+    waits = iter([static_mod.RETRY_BUDGET_LIGHT - 1, 0, 0, "ocupado"])
+    ctx = _ctx(tmp_path, profile=Profile(light=True))
+
+    async def wait(label, need_mb=None):
+        w = next(waits)
+        if isinstance(w, str):
+            return w
+        clock[0] += w
+        return None
+
+    async def fake_run_tool(args, **kw):
+        targets = [Path(a) for a in args if a.endswith(".js")]
+        errors = [] if _rule_timeout(args) == static_mod.RETRY_RULE_TIMEOUT else [_timeout(t) for t in targets]
+        return ToolResult(1, json.dumps({"results": [], "errors": errors}), "")
+
+    async def no_pause():
+        return None
+
+    monkeypatch.setattr(ctx, "wait_resources", wait)
+    monkeypatch.setattr(ctx, "pause", no_pause)
+    monkeypatch.setattr(static_mod, "_now", lambda: clock[0])
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    _, incomplete = await static_mod.run_semgrep(ctx, files, ("javascript",))
+    assert incomplete == {} and ctx.details["nova_tentativa"]["terminaram"] == 3
+    assert ctx.details["nova_tentativa"]["segundos"] == 0
+    for f in files:
+        f.write_text("eval(y)\n" + f.read_text())
+    _, incomplete = await static_mod.run_semgrep(ctx, files, ("javascript",))
+    assert {e["sem_tempo"] for e in incomplete.values()} == {"ocupado"}
+    comp = type("C", (), {"name": "c", "component_type": "frontend"})
+    f = _incomplete_finding(comp, "x/f0.js", files[0], incomplete[str(files[0])])
+    assert "o sistema continuou ocupado" in f.explanation and "stayed busy" in f.en["explanation"]
+
+
 async def test_file_read_in_a_copy_also_gets_the_second_attempt(tmp_path, monkeypatch):
     # No HA o Semgrep não abre parte dos .js; a análise é numa cópia, e o estouro de tempo dela ficava sem nova
     # tentativa (22/12: 18 de 26 componentes).
@@ -168,8 +269,7 @@ async def test_file_read_in_a_copy_also_gets_the_second_attempt(tmp_path, monkey
                    if t.name == "d.js"]
         return ToolResult(1, json.dumps({"results": [], "errors": [_timeout(t) for t in targets] + partial}), "")
 
-    clock = iter([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-    monkeypatch.setattr(static_mod, "_now", lambda: next(clock))
+    monkeypatch.setattr(static_mod, "_now", lambda: 0.0)
     monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
     results, incomplete = await static_mod.run_semgrep(ctx, [done, slow, late, synt], ("javascript",))
     assert retried == ["a.js", "b.js", "c.js", "d.js"]

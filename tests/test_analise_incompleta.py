@@ -110,9 +110,13 @@ async def test_finding_in_a_file_that_ran_out_of_time_is_not_resolved(paths, sto
     engine = _engine(paths, storage, masker, Options(), [Scanner([_eval(), other, _incomplete()])])
     monkeypatch.setattr(engine_mod, "__version__", "0.40.3")
     monkeypatch.setattr(engine_mod, "build_chains", lambda found: [chain])
+    change = make_finding(component="studio", rule_id="auditor.capacidade-nova", category="capacidade",
+                          severity=Severity.MEDIUM, file=None, line=None, snippet=None, source="auditor")
+    monkeypatch.setattr(engine_mod, "capability_changes", lambda *a, **kw: [change])
     await engine.run()
     monkeypatch.setattr(engine_mod, "__version__", "0.40.4")
     monkeypatch.setattr(engine_mod, "build_chains", lambda found: [])
+    monkeypatch.setattr(engine_mod, "capability_changes", lambda *a, **kw: [])
     engine.scanners = [Scanner([slow])]
     second = await engine.run()
     assert not any(f.rule_id == "auditor.js.eval-dinamico" for f in second.findings)

@@ -155,8 +155,12 @@ conferido; se ele ainda existir, volta como novo quando o Semgrep terminar o arq
 arquivo. Nos arquivos em que alguma regra passou disso, o Semgrep roda de novo, um arquivo por vez, com
 120 s por regra (inclusive os que o Semgrep só consegue ler numa cópia). A fila é um rodízio entre as
 varreduras: primeiro os que nunca tiveram a tentativa ou mudaram, depois os que a tiveram há mais tempo.
+O resultado de um arquivo que termina fica guardado por até 90 dias (só a regra, a posição e a mensagem de
+erro mascarada, sem o código) e é reaproveitado enquanto o arquivo, as regras e o Semgrep não mudarem.
 Um arquivo em que duas regras estouram, ou que passa de 5 min, dá lugar ao próximo. A nova tentativa tem
-um tempo total por varredura (20 min; 10 min no `modo_leve`) e espera o sistema desocupar, como as outras etapas pesadas. O arquivo que termina
+um tempo total por varredura (20 min; 10 min no `modo_leve`) e espera o sistema desocupar, como as outras etapas pesadas (essa espera não sai do tempo reservado). O topo do
+relatório e a exportação mostram os modos usados e quantos arquivos foram tentados, terminaram e foram
+reaproveitados. O arquivo que termina
 deixa de aparecer como analisado só em parte; o que não termina, ou não cabe no tempo, continua, e o
 achado diz qual dos dois aconteceu. Arquivos com erro de sintaxe ("PartialParsing", "Syntax error") não
 mudam com mais tempo e ficam como estão. Quando o arquivo analisado só em parte é igual ao da release

@@ -447,6 +447,13 @@ EN: dict[str, str] = {
     "Nenhum item. Use <strong>Adicionar item…</strong> ou, na tela de um componente, "
     "<strong>Adicionar à lista negra…</strong>.":
         "No items. Use <strong>Add item…</strong> or, on a component's page, <strong>Add to blocklist…</strong>.",
+    # --- Como a varredura rodou ---
+    "Modos: {modos}": "Modes: {modos}",
+    "nenhum": "none",
+    "Arquivos grandes em que o Semgrep passou do tempo normal e que rodam de novo com mais tempo.":
+        "Large files where Semgrep went over the normal time and that run again with more time.",
+    "Nova tentativa do Semgrep: {t} de {n} arquivos tentados, {ok} terminaram, {c} reaproveitados":
+        "Semgrep second attempt: {t} of {n} files tried, {ok} finished, {c} reused",
     # --- Histórico ---
     "Clique na data para abrir o relatório daquela verificação.": "Click the date to open that scan's report.",
     "{n} verificação guardada": "{n} scan stored",

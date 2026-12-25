@@ -42,6 +42,8 @@ class ScanContext:
     # Arquivos (relativos a /config) que a integridade confirmou iguais a uma release oficial: são do autor,
     # não da instalação (ex.: um secrets.yaml de exemplo que o card publica em dist/).
     official_files: set[str] = field(default_factory=set)
+    # Como a varredura rodou (modos, nova tentativa do Semgrep): vai para o relatório.
+    details: dict[str, Any] = field(default_factory=dict)
 
     @property
     def partial(self) -> bool:

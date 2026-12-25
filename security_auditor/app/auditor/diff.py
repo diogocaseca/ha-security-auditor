@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
-from .capabilities import DERIVED, INCOMPLETE_RULE
+from .capabilities import CHANGE_RULE, DERIVED, INCOMPLETE_RULE
 from .models import ScanResult
 
 # Achados que descrevem eventos de um intervalo ("picos desde a última varredura"), não problemas do componente:
@@ -20,8 +20,8 @@ def compare(current: ScanResult, previous: ScanResult | None,
     é a linha de base.
 
     ``unfinished``: (tipo, componente, arquivo) que o Semgrep não terminou nesta rodada. Um achado do Semgrep que
-    sumiu de um deles não foi conferido, então não conta como resolvido; nem a cadeia do mesmo componente, que
-    pode ter saído só por falta dele.
+    sumiu de um deles não foi conferido, então não conta como resolvido; nem a cadeia ou a capacidade nova do
+    mesmo componente, que podem ter saído só por falta dele.
     """
     if previous is None:
         current.previous_scan_id = None
@@ -42,7 +42,8 @@ def compare(current: ScanResult, previous: ScanResult | None,
     unchecked = {f.fingerprint for f in gone if (f.component_type, f.component, f.file) in unfinished
                  and f.rule_id != INCOMPLETE_RULE and "semgrep" in f.extra.get("sources", [f.source])}
     affected = {(f.component_type, f.component) for f in gone if f.fingerprint in unchecked}
-    unchecked |= {f.fingerprint for f in gone if f.category in DERIVED and (f.component_type, f.component) in affected}
+    unchecked |= {f.fingerprint for f in gone if (f.category in DERIVED or f.rule_id == CHANGE_RULE)
+                  and (f.component_type, f.component) in affected}
 
     current.resolved = [
         {

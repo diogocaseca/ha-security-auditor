@@ -76,7 +76,8 @@ class ScanEngine:
         resultado ao relatório completo mais recente; sem relatório anterior, vira completa.
         """
         scan_id = new_scan_id()
-        result = ScanResult(scan_id=scan_id, started_at=utcnow_iso(), version=__version__)
+        result = ScanResult(scan_id=scan_id, started_at=utcnow_iso(), version=__version__,
+                            details={"modos": sorted(self.options.execution_modes)})
         base: ScanResult | None = None
         if changes is not None:
             base = await asyncio.to_thread(self.storage.load_latest)
@@ -103,6 +104,7 @@ class ScanEngine:
             ignore_entries=self.options.allowlist + tuple(self.storage.ignore_entries()),
             profile=profile_from_options(self.options),
             only=only,
+            details=result.details,
         )
         if only is None:
             _LOGGER.info("Varredura %s iniciada (%d scanners)", scan_id, len(self.scanners))

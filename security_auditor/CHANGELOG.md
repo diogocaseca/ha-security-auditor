@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.40.7
+
+- **Arquivo grande que termina não é analisado de novo à toa**: o resultado da nova tentativa do Semgrep fica
+  guardado e vale enquanto o arquivo, as regras e a versão do Semgrep não mudarem. O tempo vai para os
+  arquivos que faltam, e a passada normal também pula os que já terminaram. O código dos arquivos não é
+  guardado, só a regra e a posição.
+- **Como a varredura rodou**: o topo do relatório e a exportação (`details`) mostram os modos ligados e quantos
+  arquivos tiveram a nova tentativa, terminaram e foram reaproveitados.
+- No modo `aguardar_folga`, a espera pelo sistema não sai mais do tempo reservado para a nova tentativa, e o
+  achado diz quando o motivo foi o sistema ocupado.
+- "Capacidade nova" não aparece mais como resolvida quando o arquivo que a mostrava não foi analisado até o fim.
+
 ## 0.40.6
 
 - **Rodízio na nova tentativa dos arquivos grandes**: a fila ia sempre dos menores para os maiores, e dois

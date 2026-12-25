@@ -148,9 +148,12 @@ new when Semgrep finishes the file.
 **Second attempt on files that ran out of time.** In the normal pass each rule has 30 s per file. On
 files where a rule went over that, Semgrep runs again, one file at a time, with 120 s per rule
 (including those Semgrep can only read in a copy). The queue rotates between scans: first the files that
-never had the attempt or have changed, then those that had it longest ago. A file where two rules run
+never had the attempt or have changed, then those that had it longest ago. The result of
+a file that finishes is stored for up to 90 days (only the rule, the position and the masked error
+message, not the code) and reused while the file, the rules and Semgrep stay the same. A file where two rules run
 out of time, or that takes over 5 min, gives way to the next one. The second attempt has a total time per
-scan (20 min; 10 min with `modo_leve`) and waits for the system to calm down, like the other heavy steps. A file that finishes no longer shows as partially
+scan (20 min; 10 min with `modo_leve`) and waits for the system to calm down, like the other heavy steps (that wait does not count towards the time set aside). The top of the
+report and the export show the modes used and how many files were tried, finished and reused. A file that finishes no longer shows as partially
 analysed; one that does not finish, or does not fit in the time, stays, and the finding says which of the
 two happened. Files with syntax errors ("PartialParsing", "Syntax error") do not change with more time
 and stay as they are. When a partially analysed file is identical to the official release (checked by the

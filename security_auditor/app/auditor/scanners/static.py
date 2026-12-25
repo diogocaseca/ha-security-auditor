@@ -15,6 +15,8 @@ import re
 import shutil
 import time
 from collections import defaultdict
+from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +46,9 @@ RETRY_BUDGET_LIGHT = 10 * 60
 # desiste do arquivo depois de tantas regras estourarem; o tempo total é a garantia se ele mesmo travar.
 RETRY_THRESHOLD = 2
 RETRY_FILE_TIMEOUT = 5 * 60
-RETRY_STATE = "nova_tentativa_semgrep.json"  # em cache: quando cada arquivo (pelo conteúdo) teve a última tentativa
+# Em cache, por conteúdo do arquivo: quando teve a última tentativa e, se ela terminou, o resultado.
+RETRY_STATE = "nova_tentativa_semgrep.json"
+RETRY_MAX_WAIT = 10 * 60  # total de espera pelo sistema desocupar, fora do orçamento
 RETRY_STATE_DAYS = 90
 _now = time.monotonic  # relógio da nova tentativa (trocado nos testes)
 BANDIT_TIMEOUT = 900
@@ -156,6 +160,14 @@ async def run_semgrep(
     extra: list[str] = []
     if ctx.profile.semgrep_max_memory_mb:
         extra += ["--max-memory", str(ctx.profile.semgrep_max_memory_mb)]
+    state_path = ctx.paths.cache_dir / RETRY_STATE
+    state = _load_retry_state(state_path)
+    rules_key = _rules_key(ctx, rule_dirs)
+    stats = ctx.details.setdefault("nova_tentativa", dict.fromkeys(
+        ("na_fila", "tentados", "terminaram", "reaproveitados", "segundos"), 0))
+    targets, reused = _reuse_finished(targets, state, rules_key, results, incomplete)
+    stats["reaproveitados"] += reused
+    from_cache = set(incomplete)
     timed_out: set[str] = set()
     other: dict[str, dict[str, Any]] = {}  # primeiro erro que não é estouro de tempo de regra, por arquivo
     for n, (batch, timeout) in enumerate(_batches(targets)):
@@ -175,10 +187,12 @@ async def run_semgrep(
                 other[path] = _semgrep_error(err, path)
     copies: dict[str, str] = {}  # arquivo que o Semgrep não abre -> cópia em que alguma regra estourou o tempo
     try:
-        if retry := [Path(p) for p, err in incomplete.items() if p.endswith(".py") or _unreadable(err)]:
+        if retry := [Path(p) for p, err in incomplete.items()
+                     if p not in from_cache and (p.endswith(".py") or _unreadable(err))]:
             copies = await _retry_in_copies(ctx, configs, extra, home, retry, other, results, incomplete)
         if timed_out := {p for p in timed_out | set(copies) if p in incomplete}:
-            await _retry_timeouts(ctx, configs, extra, home, timed_out, other, results, incomplete, copies)
+            await _retry_timeouts(ctx, configs, extra, home, timed_out, other, results, incomplete, copies,
+                                  _RetryQueue(state_path, state, rules_key, stats))
     finally:
         shutil.rmtree(ctx.workdir / COPIES_DIR, ignore_errors=True)
     return results, incomplete
@@ -190,43 +204,65 @@ def _rule_timeout(err: dict[str, Any]) -> bool:
     return (kind[0] if isinstance(kind, list) and kind else kind) == "Timeout"
 
 
+@dataclass
+class _RetryQueue:
+    """Estado da nova tentativa entre varreduras (``state``, por conteúdo do arquivo) e os números desta."""
+
+    path: Path
+    state: dict[str, dict[str, Any]]
+    rules_key: str
+    stats: dict[str, Any]
+
+
 async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str], home: Path, files: set[str],
                           other: dict[str, dict[str, Any]], results: list[dict[str, Any]],
-                          incomplete: dict[str, dict[str, Any]], copies: dict[str, str]) -> None:
+                          incomplete: dict[str, dict[str, Any]], copies: dict[str, str], queue: _RetryQueue) -> None:
     """Nova tentativa, um arquivo por vez e com mais tempo por regra, nos arquivos em que alguma regra estourou.
 
     Qual regra estoura varia com a carga da máquina; com mais tempo, boa parte termina. Roda dentro de um
-    orçamento total por varredura (menor no modo leve) e respeita o "esperar o sistema desocupar". A fila é um
-    rodízio entre varreduras: primeiro quem nunca teve tentativa (ou mudou), depois quem a teve há mais tempo;
-    no empate, os menores. Só por tamanho, os mesmos arquivos que nunca terminam gastavam o tempo toda vez. Os resultados entram junto com os da primeira passada (sem repetir); o arquivo
-    que terminou deixa de ser "analisado só em parte", a não ser que tenha outro erro (de sintaxe, por exemplo).
+    orçamento total por varredura (menor no modo leve) e respeita o "esperar o sistema desocupar" (a espera não sai
+    do orçamento, mas tem limite próprio). A fila é um rodízio entre varreduras: primeiro quem nunca teve tentativa
+    (ou mudou), depois quem a teve há mais tempo; no empate, os menores. Só por tamanho, os mesmos arquivos que
+    nunca terminam gastavam o tempo toda vez.
+
+    Os resultados entram junto com os da primeira passada (sem repetir); o arquivo que terminou deixa de ser
+    "analisado só em parte", a não ser que tenha outro erro (de sintaxe, por exemplo), e o resultado dele fica
+    guardado para as próximas varreduras.
     ``copies``: arquivos que o Semgrep não abre no lugar original; a tentativa usa a cópia.
     """
-    budget = RETRY_BUDGET_LIGHT if ctx.profile.light else RETRY_BUDGET
-    deadline = _now() + budget
+    started = _now()
+    deadline = started + (RETRY_BUDGET_LIGHT if ctx.profile.light else RETRY_BUDGET)
     need = ctx.guard.min_free_mb / 2
     seen = {(r.get("path"), r.get("check_id"), (r.get("start") or {}).get("offset")) for r in results}
     done = tried = 0
-    state_path = ctx.paths.cache_dir / RETRY_STATE
-    last = _load_retry_state(state_path)
+    waited = 0.0
+    left_out = "tempo"
     digests = {p: _digest(Path(p)) for p in files}
-    for path in sorted(files, key=lambda p: (last.get(digests[p], 0.0), _size(Path(p)), p)):
+    last = {p: queue.state.get(digests[p], {}).get("em", 0.0) for p in files}
+    for path in sorted(files, key=lambda p: (last[p], _size(Path(p)), p)):
+        before = _now()
+        busy = await ctx.wait_resources("análise estática (nova tentativa)", need)
+        pause = _now() - before
+        waited += pause
+        deadline += pause
+        if busy or waited > RETRY_MAX_WAIT:
+            left_out = "ocupado"
+            break
         left = deadline - _now()
         if left < RETRY_RULE_TIMEOUT:
-            break
-        if await ctx.wait_resources("análise estática (nova tentativa)", need):
             break
         await ctx.pause()
         tried += 1
         target = copies.get(path, path)
         # Antes de rodar: se a varredura for interrompida neste arquivo, a próxima começa por outro.
-        last[digests[path]] = time.time()
-        _save_retry_state(state_path, last)
+        entry: dict[str, Any] = {"em": time.time()}
+        queue.state[digests[path]] = entry
+        _save_retry_state(queue.path, queue.state)
         data = await _semgrep_resilient(ctx, configs, extra, home, [Path(target)],
                                         int(min(left, RETRY_FILE_TIMEOUT)),
                                         rule_timeout=RETRY_RULE_TIMEOUT, threshold=RETRY_THRESHOLD)
-        for r in data.get("results", []):
-            r = {**r, "path": path}
+        found = [{**r, "path": path} for r in data.get("results", [])]
+        for r in found:
             key = (r.get("path"), r.get("check_id"), (r.get("start") or {}).get("offset"))
             if key not in seen:
                 seen.add(key)
@@ -237,17 +273,73 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
             continue
         done += 1
         # Terminou; um erro que não é de tempo (sintaxe, por exemplo) continua valendo.
-        rest = next((_semgrep_error(e, target) for e in errors if not _rule_timeout(e)), None) or other.get(path)
+        own = next((_semgrep_error(e, target) for e in errors), None)
+        rest = own or other.get(path)
         if rest is not None:
             incomplete[path] = rest
         else:
             incomplete.pop(path, None)
-    if tried:
-        _LOGGER.info("Semgrep: nova tentativa com mais tempo em %d de %d arquivo(s); %d terminaram", tried,
-                     len(files), done)
+        # Sem memória, as regras não rodaram; e o arquivo analisado tem de ser o mesmo do hash.
+        if not (own and own["tipo"] == "Out of memory") and _digest(Path(target)) == digests[path]:
+            kept_error = {**rest, "mensagem": ctx.masker.mask(rest.get("mensagem")) or ""} if rest else None
+            entry.update(tamanho=_size(Path(target)), regras=queue.rules_key, erro=kept_error,
+                         resultados=[_slim(r) for r in found])
+            _save_retry_state(queue.path, queue.state)
+    spent = max(0, round(_now() - started - waited))
+    queue.stats["na_fila"] += len(files)
+    queue.stats["tentados"] += tried
+    queue.stats["terminaram"] += done
+    queue.stats["segundos"] += spent
+    _LOGGER.info("Semgrep: nova tentativa com mais tempo em %d de %d arquivo(s); %d terminaram (%d s)", tried,
+                 len(files), done, spent)
     for path in files:
         if path in incomplete and incomplete[path].get("tipo") == "Timeout" and "nova_tentativa" not in incomplete[path]:
-            incomplete[path] = {**incomplete[path], "sem_tempo": True}
+            incomplete[path] = {**incomplete[path], "sem_tempo": left_out}
+
+
+def _rules_key(ctx: ScanContext, rule_dirs: tuple[str, ...]) -> str:
+    """Muda quando mudam as regras usadas ou a versão do Semgrep: aí o resultado guardado não vale mais."""
+    try:
+        tool = version("semgrep")
+    except PackageNotFoundError:
+        tool = "?"
+    digest = hashlib.sha256(tool.encode())
+    for d in rule_dirs:
+        base = ctx.paths.rules_dir / "semgrep" / d
+        for f in sorted(p for p in base.rglob("*") if p.is_file()):
+            digest.update(f"\0{d}/{f.relative_to(base).as_posix()}\0".encode())
+            digest.update(f.read_bytes())
+    return digest.hexdigest()
+
+
+def _slim(r: dict[str, Any]) -> dict[str, Any]:
+    """Só o que o achado usa: regra, posição e os textos da própria regra. Nenhum trecho do arquivo é guardado."""
+    return {"check_id": r.get("check_id"), "start": r.get("start"), "end": r.get("end"),
+            "extra": {"metadata": (r.get("extra") or {}).get("metadata") or {}}}
+
+
+def _reuse_finished(targets: list[Path], state: dict[str, dict[str, Any]], rules_key: str,
+                    results: list[dict[str, Any]], incomplete: dict[str, dict[str, Any]]) -> tuple[list[Path], int]:
+    """Arquivos que terminaram numa nova tentativa anterior e não mudaram: usa o resultado guardado.
+
+    Devolve (os que ainda precisam do Semgrep, quantos foram reaproveitados).
+    """
+    finished = {k: e for k, e in state.items()
+                if e.get("regras") == rules_key and isinstance(e.get("resultados"), list)}
+    sizes = {e.get("tamanho") for e in finished.values()}
+    todo: list[Path] = []
+    for t in targets:
+        entry = finished.get(_digest(t)) if _size(t) in sizes else None
+        if entry is None:
+            todo.append(t)
+            continue
+        results.extend({**r, "path": str(t)} for r in entry["resultados"])
+        if entry.get("erro"):
+            incomplete[str(t)] = dict(entry["erro"])
+    reused = len(targets) - len(todo)
+    if reused:
+        _LOGGER.info("Semgrep: %d arquivo(s) grande(s) sem mudança; usando o resultado que já tinha terminado", reused)
+    return todo, reused
 
 
 def _digest(path: Path) -> str:
@@ -259,7 +351,7 @@ def _digest(path: Path) -> str:
         return str(path)
 
 
-def _load_retry_state(path: Path) -> dict[str, float]:
+def _load_retry_state(path: Path) -> dict[str, dict[str, Any]]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -268,15 +360,19 @@ def _load_retry_state(path: Path) -> dict[str, float]:
         return {}
     # Data no futuro (relógio acertado depois) deixaria o arquivo para sempre no fim da fila.
     now = time.time()
-    return {k: float(v) for k, v in data.items()
-            if isinstance(v, int | float) and now - RETRY_STATE_DAYS * 86400 < v <= now}
+    out = {}
+    for key, value in data.items():
+        entry = value if isinstance(value, dict) else {"em": value}  # até a 0.40.6, só a data
+        if isinstance(when := entry.get("em"), int | float) and now - RETRY_STATE_DAYS * 86400 < when <= now:
+            out[key] = entry
+    return out
 
 
-def _save_retry_state(path: Path, state: dict[str, float]) -> None:
+def _save_retry_state(path: Path, state: dict[str, dict[str, Any]]) -> None:
     tmp = path.with_suffix(".tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(state), encoding="utf-8")
+        tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
     except OSError as err:
         _LOGGER.warning("Não foi possível salvar a fila da nova tentativa do Semgrep: %s", err)
@@ -724,6 +820,11 @@ def _incomplete_finding(comp: Any, rel: str, path: Path, err: dict[str, Any], me
                  "anterior neste arquivo continuam se o componente não mudou.")
         note_en += (f" A second attempt, with {seconds} s per rule, did not finish either; the previous scan's "
                     "findings in this file are kept if the component did not change.")
+    elif err.get("sem_tempo") == "ocupado":
+        note += (" A nova tentativa com mais tempo não rodou porque o sistema continuou ocupado; os que ficaram de "
+                 "fora têm prioridade na próxima.")
+        note_en += (" The second attempt with more time did not run because the system stayed busy; the files left "
+                    "out go first next time.")
     elif err.get("sem_tempo"):
         note += " A nova tentativa com mais tempo não coube no tempo reservado para ela nesta varredura; os que ficaram de fora têm prioridade na próxima."
         note_en += " The second attempt with more time did not fit in the time set aside for it in this scan; the files left out go first next time."

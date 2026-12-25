@@ -25,6 +25,13 @@
           {{ _("Nenhuma varredura concluída ainda") }}
         {% endif %}
       </p>
+      {% if result and result.details %}
+      <p class="muted small">
+        {{ _("Modos: {modos}", modos=(result.details.modos | join(", ")) or _("nenhum")) }}
+        {%- set r = result.details.nova_tentativa %}
+        {%- if r and (r.na_fila or r.reaproveitados) %} · <span title="{{ _('Arquivos grandes em que o Semgrep passou do tempo normal e que rodam de novo com mais tempo.') }}">{{ _("Nova tentativa do Semgrep: {t} de {n} arquivos tentados, {ok} terminaram, {c} reaproveitados", t=r.tentados, n=r.na_fila, ok=r.terminaram, c=r.reaproveitados) }}</span>{% endif %}
+      </p>
+      {% endif %}
     </div>
   </div>
   <div class="actions">
