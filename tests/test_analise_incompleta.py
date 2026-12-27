@@ -66,18 +66,61 @@ async def test_finding_is_not_kept_when_the_file_was_analysed_whole(paths, stora
 async def test_finding_from_older_rules_is_not_kept(paths, storage, masker, monkeypatch):
     # 17/12: o "script de endereço externo" do plotly (ícone .svg do jsdelivr), corrigido na 0.37.4, seguia no
     # relatório como "achado da varredura anterior": o arquivo nunca termina (erro de sintaxe) e o achado antigo
-    # era mantido para sempre. Agora só fica o que a mesma versão das regras achou.
+    # era mantido para sempre. Só fica o que as mesmas regras acharam.
     from auditor import engine as engine_mod
 
     engine = _engine(paths, storage, masker, Options(), [Scanner([_eval(), _incomplete()])])
     monkeypatch.setattr(engine_mod, "__version__", "0.37.3")
     first = await engine.run()
     assert next(f for f in first.findings if f.rule_id == "auditor.js.eval-dinamico").extra["versao_regras"] == "0.37.3"
-    monkeypatch.setattr(engine_mod, "__version__", "0.38.1")  # auditor atualizado; a regra não acha mais
+    monkeypatch.setattr(engine_mod, "analysis_key", lambda rules_dir: "outras:1")  # a regra mudou e não acha mais
     engine.scanners = [Scanner([_incomplete()])]
     second = await engine.run()
     assert not any(f.rule_id == "auditor.js.eval-dinamico" for f in second.findings)
     assert [r["rule_id"] for r in second.resolved] == ["auditor.js.eval-dinamico"]
+
+
+async def test_finding_survives_an_auditor_update_with_the_same_rules(paths, storage, masker, monkeypatch):
+    # 26/12: da 0.40.6 para a 0.40.7, com as mesmas regras, o eval do doom e a cadeia Crítica sumiram do relatório.
+    from auditor import engine as engine_mod
+
+    engine = _engine(paths, storage, masker, Options(), [Scanner([_eval(), _incomplete()])])
+    monkeypatch.setattr(engine_mod, "__version__", "0.40.8")
+    await engine.run()
+    monkeypatch.setattr(engine_mod, "__version__", "0.41.0")
+    engine.scanners = [Scanner([_incomplete()])]
+    second = await engine.run()
+    assert [f.extra["versao_regras"] for f in second.findings if f.rule_id == "auditor.js.eval-dinamico"] == ["0.40.8"]
+
+
+async def test_finding_saved_before_the_rules_key_existed(paths, storage, masker, monkeypatch):
+    from auditor import engine as engine_mod
+
+    for version, expected in (("0.40.7", 1), ("0.37.3", 0)):
+        engine = _engine(paths, storage, masker, Options(), [Scanner([_eval(), _incomplete()])])
+        monkeypatch.setattr(engine_mod, "__version__", version)
+        first = await engine.run()
+        for f in first.findings:
+            f.extra.pop("regras", None)  # como a versão antiga salvava
+        storage.save_scan(first)
+        engine.scanners = [Scanner([_incomplete()])]
+        monkeypatch.setattr(engine_mod, "analysis_key", lambda rules_dir: engine_mod._SAME_RULES_KEY)
+        second = await engine.run()
+        assert sum(f.rule_id == "auditor.js.eval-dinamico" for f in second.findings) == expected
+
+
+def test_rules_key_changes_with_rules_and_revision(tmp_path, monkeypatch):
+    from auditor.scanners import static as static_mod
+
+    rule = tmp_path / "semgrep" / "javascript" / "r.yaml"
+    rule.parent.mkdir(parents=True)
+    rule.write_text("a")
+    first = static_mod.analysis_key(tmp_path)
+    assert static_mod.analysis_key(tmp_path) == first
+    rule.write_text("b")
+    second = static_mod.analysis_key(tmp_path)
+    monkeypatch.setattr(static_mod, "RESULT_REVISION", 2)
+    assert len({first, second, static_mod.analysis_key(tmp_path)}) == 3
 
 
 async def test_kept_finding_keeps_its_origin_version(paths, storage, masker):
@@ -114,7 +157,7 @@ async def test_finding_in_a_file_that_ran_out_of_time_is_not_resolved(paths, sto
                           severity=Severity.MEDIUM, file=None, line=None, snippet=None, source="auditor")
     monkeypatch.setattr(engine_mod, "capability_changes", lambda *a, **kw: [change])
     await engine.run()
-    monkeypatch.setattr(engine_mod, "__version__", "0.40.4")
+    monkeypatch.setattr(engine_mod, "analysis_key", lambda rules_dir: "outras:1")
     monkeypatch.setattr(engine_mod, "build_chains", lambda found: [])
     monkeypatch.setattr(engine_mod, "capability_changes", lambda *a, **kw: [])
     engine.scanners = [Scanner([slow])]

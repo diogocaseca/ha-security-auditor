@@ -140,8 +140,8 @@ component. In large files, which rule runs out of time depends on the machine's 
 does not finish a file and the component has not changed since the previous scan, the previous Semgrep
 findings in that file stay in the report, with the note "finding from the previous scan". Without this,
 a finding and the chain it formed disappeared in one scan and came back in the next. Only what the same
-auditor version found is kept: after an update, a finding the new rule no longer reports (a fixed false
-positive, for example) leaves the report. If time or memory ran out on the file, a finding that leaves
+rules and the same Semgrep version found is kept: when an auditor update changes the rules, a finding they
+no longer report (a fixed false positive, for example) leaves the report. If time or memory ran out on the file, a finding that leaves
 this way is not listed under "Resolved", because it was not checked; if it still exists, it comes back as
 new when Semgrep finishes the file.
 

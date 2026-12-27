@@ -162,7 +162,7 @@ async def run_semgrep(
         extra += ["--max-memory", str(ctx.profile.semgrep_max_memory_mb)]
     state_path = ctx.paths.cache_dir / RETRY_STATE
     state = _load_retry_state(state_path)
-    rules_key = _rules_key(ctx, rule_dirs)
+    rules_key = _rules_key(ctx.paths.rules_dir, rule_dirs)
     stats = ctx.details.setdefault("nova_tentativa", dict.fromkeys(
         ("na_fila", "tentados", "terminaram", "reaproveitados", "segundos"), 0))
     targets, reused = _reuse_finished(targets, state, rules_key, results, incomplete)
@@ -297,7 +297,7 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
             incomplete[path] = {**incomplete[path], "sem_tempo": left_out}
 
 
-def _rules_key(ctx: ScanContext, rule_dirs: tuple[str, ...]) -> str:
+def _rules_key(rules_dir: Path, rule_dirs: tuple[str, ...]) -> str:
     """Muda quando mudam as regras usadas ou a versão do Semgrep: aí o resultado guardado não vale mais."""
     try:
         tool = version("semgrep")
@@ -305,11 +305,21 @@ def _rules_key(ctx: ScanContext, rule_dirs: tuple[str, ...]) -> str:
         tool = "?"
     digest = hashlib.sha256(tool.encode())
     for d in rule_dirs:
-        base = ctx.paths.rules_dir / "semgrep" / d
+        base = rules_dir / "semgrep" / d
         for f in sorted(p for p in base.rglob("*") if p.is_file()):
             digest.update(f"\0{d}/{f.relative_to(base).as_posix()}\0".encode())
             digest.update(f.read_bytes())
     return digest.hexdigest()
+
+
+# Aumente ao mudar o que o auditor faz com um resultado do Semgrep (``_from_semgrep`` e o que ele chama) a ponto de
+# um achado antigo não valer mais, mesmo sem mudar as regras (um falso positivo corrigido no código, por exemplo).
+RESULT_REVISION = 1
+
+
+def analysis_key(rules_dir: Path) -> str:
+    """Identifica as regras, o Semgrep e o tratamento dos resultados: igual, um achado antigo continua valendo."""
+    return f"{_rules_key(rules_dir, PHASE1_RULE_DIRS)}:{RESULT_REVISION}"
 
 
 def _slim(r: dict[str, Any]) -> dict[str, Any]:

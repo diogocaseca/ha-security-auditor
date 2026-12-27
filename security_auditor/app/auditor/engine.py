@@ -27,6 +27,7 @@ from .models import Finding, ScanResult
 from .net import SafeHttpClient
 from .resources import guard_from_options, profile_from_options
 from .scanners.base import ScanContext, Scanner
+from .scanners.static import analysis_key
 from .scheduler import USER_CANCEL
 from .scoring import summarize
 from .storage import Storage, component_key, finding_key
@@ -124,9 +125,12 @@ class ScanEngine:
                     message = self.masker.mask(f"{scanner.name}: {type(err).__name__}: {err}")
                     result.errors.append(message or scanner.name)
                     _LOGGER.exception("Scanner %s falhou", scanner.name)
+            rules = analysis_key(self.paths.rules_dir)
             # Versão das regras que gerou cada achado desta rodada (antes de juntar os que vêm da base).
             for f in result.findings:
                 f.extra.setdefault(RULES_VERSION, __version__)
+                if "semgrep" in f.extra.get("sources", [f.source]):
+                    f.extra.setdefault(RULES_KEY, rules)
             if base is not None:
                 changed = {(t["tipo"], t["nome"]) for t in result.targets} | {OLD_DNS_KEY}
                 self._carry_over(result, ctx, base, changed)
@@ -251,6 +255,7 @@ class ScanEngine:
             return
         before = {(c.component_type, c.name): c.metadata.get("impressao") for c in previous.components}
         current = {f.fingerprint for f in result.findings}
+        rules = analysis_key(self.paths.rules_dir)
         kept = 0
         for old in previous.findings:
             key = (old.component_type, old.component)
@@ -258,7 +263,7 @@ class ScanEngine:
             # Só o que as mesmas regras acharam: depois de uma atualização do auditor, um achado que a regra nova
             # não dá mais (falso positivo corrigido) sai, mesmo num arquivo que o Semgrep nunca termina.
             if ((old.component_type, old.component, old.file) not in unfinished or old.rule_id == INCOMPLETE_RULE
-                    or old.extra.get(RULES_VERSION) != __version__
+                    or _rules_of(old) != rules
                     or "semgrep" not in old.extra.get("sources", [old.source]) or old.category in DERIVED
                     or not now or now != before.get(key) or old.fingerprint in current):
                 continue
@@ -316,7 +321,21 @@ _KEPT_NOTE = (("(Achado da varredura anterior: nesta rodada o Semgrep não termi
 
 # Erros do Semgrep em que uma regra (ou todas) não rodou no arquivo. Erro de sintaxe não entra: nele as regras rodam.
 RULE_NOT_RUN = frozenset({"Timeout", "Tempo esgotado", "Out of memory", "Falha do Semgrep"})
-RULES_VERSION = "versao_regras"  # em extra: versão do auditor (e das regras) que gerou o achado
+RULES_VERSION = "versao_regras"  # em extra: versão do auditor que gerou o achado
+RULES_KEY = "regras"  # em extra: ``analysis_key`` das regras que geraram o achado
+# Antes da 0.40.8 só a versão era guardada. Estas usaram todas as mesmas regras, o mesmo Semgrep e o mesmo
+# tratamento; quando as regras mudarem, a chave abaixo deixa de ser a atual e isto para de valer sozinho.
+_SAME_RULES_VERSIONS = frozenset({"0.38.1", "0.39.0", "0.40.0", "0.40.1", "0.40.2", "0.40.3", "0.40.4", "0.40.5",
+                                  "0.40.6", "0.40.7"})
+_SAME_RULES_KEY = "2c64ca073e2413747b18788e8075d25c619212ecf6b56fdb1dd88bc6467d064c:1"
+
+
+def _rules_of(f: Finding) -> str | None:
+    if key := f.extra.get(RULES_KEY):
+        return str(key)
+    return _SAME_RULES_KEY if f.extra.get(RULES_VERSION) in _SAME_RULES_VERSIONS else None
+
+
 
 _OFFICIAL_NOTE = ((" Arquivo igual ao publicado pelo autor na release oficial (conferido pela verificação de "
                   "integridade): não é uma alteração local."),

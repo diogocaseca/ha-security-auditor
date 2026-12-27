@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40.8
+
+- **Atualizar o auditor não apaga mais achados de arquivos que o Semgrep não terminou**: eles só eram mantidos
+  na mesma versão do auditor, e uma atualização sem mudança nas regras tirou do relatório uma cadeia Crítica que
+  continuava valendo. Agora o achado fica enquanto o componente, as regras e a versão do Semgrep forem os
+  mesmos, inclusive os salvos desde a 0.38.1.
+
 ## 0.40.7
 
 - **Arquivo grande que termina não é analisado de novo à toa**: o resultado da nova tentativa do Semgrep fica
