@@ -168,6 +168,16 @@ mudam com mais tempo e ficam como estão. Quando o arquivo analisado só em part
 oficial (conferido pela verificação de integridade), o achado diz isso: não esconde nada, mas ajuda a
 separar uma biblioteca do autor de um arquivo alterado na sua instalação.
 
+**Código dentro de pacotes.** Uma integração pode trazer o próprio código e as bibliotecas dentro de `.whl`,
+`.zip` ou `.tar.gz`. O auditor abre esses pacotes (inclusive um zip com outra extensão e um pacote dentro de
+outro), sem executar nem instalar nada, e passa o código pelas mesmas regras. Bibliotecas comuns usam `eval`,
+`subprocess` etc.: isso vai num achado Médio só por componente, com a lista dos pacotes. Um pacote com algo
+que uma biblioteca normal não faz (código escondido, baixar e executar, ler segredos ou tokens do HA, `.pyc`)
+ganha um achado próprio. O resultado de cada arquivo fica guardado por até 90 dias (só regra e linha, sem o código). A primeira
+análise de um pacote grande pode levar mais de uma varredura (até cerca de 20 min em cada; 10 no `modo_leve`); o que faltar, passar
+do limite ou estiver protegido por senha aparece como não analisado. Bibliotecas nativas (`.so`) são só
+apontadas, e as versões das bibliotecas empacotadas não são comparadas com a base de vulnerabilidades.
+
 **Dependências.** Os `requirements` do `manifest.json` são auditados com o
 [pip-audit](https://pypi.org/project/pip-audit/) contra a base [OSV](https://osv.dev). Ele roda
 em modo `--no-deps --disable-pip`: só consulta a base e nunca instala nem resolve pacotes, porque

@@ -45,6 +45,7 @@ STEP_LABELS: dict[str, str] = {
     "lista_negra": "lista negra",
     "analise_estatica": "análise estática",
     "ofuscacao": "ofuscação",
+    "pacotes_embutidos": "código dentro de pacotes",
     "arquivos_publicos": "arquivos públicos em /local",
     "repositorios": "repositórios no GitHub",
     "dependencias": "dependências",
@@ -76,6 +77,7 @@ CATEGORY_LABELS: dict[str, tuple[str, str]] = {
     "configuracao_ha": ("configuração do HA", "HA configuration"),
     "exposicao": ("exposição na rede", "network exposure"),
     "usuarios": ("usuários e tokens", "users and tokens"),
+    "pacote_embutido": ("pacote compactado", "compressed package"),
     "arquivo_temporario": ("arquivo temporário", "temporary file"),
     "atualizacao": ("atualização", "update"),
     "bandit": ("bandit", "bandit"),
@@ -470,6 +472,7 @@ EN: dict[str, str] = {
     "Semgrep: arquivos lidos numa cópia": "Semgrep: files read from a copy",
     "Semgrep: nova tentativa com mais tempo": "Semgrep: second attempt with more time",
     "Bandit": "Bandit",
+    "código dentro de pacotes": "code inside packages",
     # --- Histórico ---
     "Clique na data para abrir o relatório daquela verificação.": "Click the date to open that scan's report.",
     "{n} verificação guardada": "{n} scan stored",

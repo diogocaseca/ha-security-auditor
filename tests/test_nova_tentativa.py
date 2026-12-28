@@ -322,3 +322,48 @@ def test_note_when_the_file_is_identical_to_the_official_release():
     assert "release oficial" not in unknown.explanation
     _note_official([same], official)  # não repete a nota
     assert same.explanation.count("release oficial") == 1
+
+
+async def test_file_that_times_out_and_cannot_be_opened_uses_the_copy(tmp_path, monkeypatch):
+    """Uma regra estoura e outra não abre o arquivo: a nova tentativa tem de ler a cópia, não o original."""
+    card = tmp_path / "a.js"
+    card.write_text("eval(x)\n")
+    denied = {"type": "Other syntax error", "path": str(card), "message": "Unix_error: Permission denied open"}
+    calls = []
+
+    async def fake_run_tool(args, **kw):
+        calls.append((args[-1], _rule_timeout(args)))
+        if args[-1] == str(card):
+            return ToolResult(1, json.dumps({"results": [], "errors": [_timeout(card), denied]}), "")
+        if _rule_timeout(args) != static_mod.RETRY_RULE_TIMEOUT:
+            return ToolResult(1, json.dumps({"results": [], "errors": [_timeout(Path(args[-1]))]}), "")
+        hit = {"path": args[-1], "check_id": "auditor.js.eval-dinamico", "start": {"line": 1, "offset": 0}}
+        return ToolResult(1, json.dumps({"results": [hit], "errors": []}), "")
+
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    ctx = _ctx(tmp_path)
+    results, incomplete = await static_mod.run_semgrep(ctx, [card], ("javascript",))
+    assert [r["path"] for r in results] == [str(card)] and not incomplete
+    assert [c[0] == str(card) for c in calls] == [True, False, False]
+    assert ctx.details["nova_tentativa"]["terminaram"] == 1
+
+
+async def test_unopened_file_is_not_finished_nor_reused(tmp_path, monkeypatch):
+    card = tmp_path / "a.js"
+    card.write_text("eval(x)\n")
+    denied = {"type": "Other syntax error", "path": str(card), "message": "Unix_error: Permission denied open"}
+
+    async def fake_run_tool(args, **kw):
+        retry = _rule_timeout(args) == static_mod.RETRY_RULE_TIMEOUT
+        return ToolResult(1, json.dumps({"results": [], "errors": [denied if retry else _timeout(card)]}), "")
+
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    ctx = _ctx(tmp_path)
+    _, incomplete = await static_mod.run_semgrep(ctx, [card], ("javascript",))
+    assert "Permission denied" in incomplete[str(card)]["mensagem"]
+    assert ctx.details["nova_tentativa"]["terminaram"] == 0
+    # Guardado como terminado por uma versão anterior: não é reaproveitado.
+    entry = {"regras": "k", "tamanho": card.stat().st_size, "resultados": [],
+             "erro": {"tipo": "Other syntax error", "linha": 1, "mensagem": "Unix_error: Permission denied open"}}
+    todo, reused = static_mod._reuse_finished([card], {static_mod._digest(card): entry}, "k", [], {})
+    assert (todo, reused) == ([card], 0)

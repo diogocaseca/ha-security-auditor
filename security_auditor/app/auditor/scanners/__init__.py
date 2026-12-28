@@ -15,6 +15,7 @@ from .ha_users import HaUsersScanner
 from .ha_versions import HaVersionsScanner
 from .integrity import IntegrityScanner
 from .obfuscation import ObfuscationScanner
+from .packages import PackageScanner
 from .public_files import PublicFilesScanner
 from .repo_signals import RepoSignalsScanner
 from .static import StaticAnalysisScanner
@@ -29,6 +30,7 @@ def default_scanners() -> list[Scanner]:
         # Fase 1: integrações customizadas e www/
         StaticAnalysisScanner(),
         ObfuscationScanner(),
+        PackageScanner(),  # código dentro de .whl, .zip...
         DependencyScanner(),
         IntegrityScanner(),
         # Arquivos sensíveis em www/, publicada em /local/ sem login (só nomes; rápido). Depois da integridade,

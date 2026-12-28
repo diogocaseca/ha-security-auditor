@@ -186,6 +186,10 @@ async def run_semgrep(
                 timed_out.add(path)
             elif path not in other:
                 other[path] = _semgrep_error(err, path)
+    # Uma regra estourou o tempo e outra não conseguiu abrir o arquivo: vale "não abriu", para ele passar pela cópia.
+    for path, err in other.items():
+        if path not in from_cache and _unreadable(err):
+            incomplete[path] = err
     copies: dict[str, str] = {}  # arquivo que o Semgrep não abre -> cópia em que alguma regra estourou o tempo
     try:
         if retry := [Path(p) for p, err in incomplete.items()
@@ -277,6 +281,10 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
         done += 1
         # Terminou; um erro que não é de tempo (sintaxe, por exemplo) continua valendo.
         own = next((_semgrep_error(e, target) for e in errors), None)
+        if unopened := next((e for e in (_semgrep_error(e, target) for e in errors) if _unreadable(e)), None):
+            done -= 1  # não abriu: não terminou, e o resultado não pode ser reaproveitado
+            incomplete[path] = unopened
+            continue
         rest = own or other.get(path)
         if rest is not None:
             incomplete[path] = rest
@@ -338,7 +346,9 @@ def _reuse_finished(targets: list[Path], state: dict[str, dict[str, Any]], rules
     Devolve (os que ainda precisam do Semgrep, quantos foram reaproveitados).
     """
     finished = {k: e for k, e in state.items()
-                if e.get("regras") == rules_key and isinstance(e.get("resultados"), list)}
+                if e.get("regras") == rules_key and isinstance(e.get("resultados"), list)
+                # Até a 0.40.9, um arquivo que o Semgrep nem abriu podia ser guardado como terminado.
+                and not _unreadable(e.get("erro") or {})}
     sizes = {e.get("tamanho") for e in finished.values()}
     todo: list[Path] = []
     for t in targets:

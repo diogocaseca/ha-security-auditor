@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.41.0
+
+- **Código dentro de pacotes**: o conteúdo de `.whl`, `.zip` e `.tar.gz` que vêm junto com uma integração ou card
+  agora é analisado; antes não era lido nem avisado. Nada é executado. Recursos comuns em bibliotecas vão num
+  achado só por componente; código escondido, download e execução, leitura de segredos e `.pyc` ganham achado
+  próprio. O que não puder ser lido aparece no relatório. O resultado fica guardado, então só a primeira
+  varredura de cada pacote demora mais.
+- **Nova tentativa do Semgrep**: um arquivo que estourava o tempo e também não abria ("Permission denied") era
+  contado como terminado e reaproveitado sem ter sido lido por inteiro. Agora ele é analisado numa cópia, e os
+  resultados guardados desse jeito são descartados.
+
 ## 0.40.9
 
 - **Duração de cada etapa**: a aba Histórico mostra quanto durou cada etapa da varredura aberta, da mais

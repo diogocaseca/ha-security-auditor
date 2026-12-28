@@ -161,6 +161,17 @@ and stay as they are. When a partially analysed file is identical to the officia
 integrity verification), the finding says so: it hides nothing, but it helps tell an author's library
 apart from a file changed in your installation.
 
+**Code inside packages.** An integration can ship its own code and its libraries inside `.whl`, `.zip` or
+`.tar.gz` files. The auditor opens these packages (including a zip with another extension and a package inside
+a package), without running or installing anything, and puts the code through the same rules. Common libraries
+use `eval`, `subprocess` and so on: that goes into a single Medium finding per component, with the list of
+packages. A package with something a normal library does not do (hidden code, download and run, reading HA
+secrets or tokens, `.pyc`) gets its own finding. The result for each file is kept for up to 90 days (only rule and line, not
+the code). The first analysis of a large package can take more than one scan (up to about 20 min in each; 10
+with `modo_leve`); whatever is left, over the limit or password-protected shows as not analysed. Native
+libraries (`.so`) are only pointed out, and the versions of bundled libraries are not compared with the
+vulnerability database.
+
 **Dependencies.** The `requirements` in `manifest.json` are audited with
 [pip-audit](https://pypi.org/project/pip-audit/) against the [OSV](https://osv.dev) database. It
 runs in `--no-deps --disable-pip` mode: it only queries the database and never installs or resolves
