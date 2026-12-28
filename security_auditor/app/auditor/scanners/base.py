@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -71,6 +74,30 @@ class ScanContext:
         if reason is None and self.guard.enabled:
             self.set_progress(label)
         return reason
+
+    @contextmanager
+    def step(self, name: str) -> Iterator[None]:
+        """Mede uma etapa da varredura (um scanner) para o relatório, mesmo que ela falhe ou seja cancelada."""
+        entry: dict[str, Any] = {"etapa": name, "segundos": 0, "partes": {}}
+        self.details.setdefault("etapas", []).append(entry)
+        start = time.monotonic()
+        try:
+            yield
+        finally:
+            entry["segundos"] = round(time.monotonic() - start)
+            entry["partes"] = {k: round(v) for k, v in entry["partes"].items()}
+
+    @contextmanager
+    def part(self, name: str) -> Iterator[None]:
+        """Mede uma parte da etapa atual; chamadas repetidas somam. Fora de uma etapa, não mede."""
+        steps = self.details.get("etapas")
+        start = time.monotonic()
+        try:
+            yield
+        finally:
+            if steps:
+                parts = steps[-1]["partes"]
+                parts[name] = parts.get(name, 0) + time.monotonic() - start
 
     async def pause(self) -> None:
         """Modo leve: pausa curta entre componentes para o sistema respirar."""

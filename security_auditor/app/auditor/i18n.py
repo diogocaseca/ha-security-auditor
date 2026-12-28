@@ -60,6 +60,15 @@ STEP_LABELS: dict[str, str] = {
     "imagens_addons": "imagens dos add-ons",
 }
 
+# Partes de uma etapa, na duração mostrada no Histórico.
+PART_LABELS: dict[str, str] = {
+    "semgrep_lotes": "Semgrep: arquivos de até 1 MB",
+    "semgrep_grandes": "Semgrep: arquivos maiores que 1 MB",
+    "semgrep_copias": "Semgrep: arquivos lidos numa cópia",
+    "semgrep_tentativa": "Semgrep: nova tentativa com mais tempo",
+    "bandit": "Bandit",
+}
+
 # Categoria interna do achado -> (rótulo em português, em inglês)
 CATEGORY_LABELS: dict[str, tuple[str, str]] = {
     "acesso_sensivel": ("acesso a dados sensíveis", "sensitive data access"),
@@ -167,7 +176,7 @@ class Translator:
 
     def steps(self) -> dict[str, str]:
         """Rótulos das etapas no idioma (usados no status da varredura)."""
-        return {k: self.t(v) for k, v in STEP_LABELS.items()}
+        return {k: self.t(v) for k, v in (STEP_LABELS | PART_LABELS).items()}
 
     def js_catalog(self) -> dict[str, str]:
         """Traduções usadas pelo JavaScript (vazio em português)."""
@@ -454,6 +463,13 @@ EN: dict[str, str] = {
         "Large files where Semgrep went over the normal time and that run again with more time.",
     "Nova tentativa do Semgrep: {t} de {n} arquivos tentados, {ok} terminaram, {c} reaproveitados":
         "Semgrep second attempt: {t} of {n} files tried, {ok} finished, {c} reused",
+    "Duração das etapas da varredura aberta": "Step durations of the open scan",
+    "Etapa": "Step",
+    "Semgrep: arquivos de até 1 MB": "Semgrep: files up to 1 MB",
+    "Semgrep: arquivos maiores que 1 MB": "Semgrep: files over 1 MB",
+    "Semgrep: arquivos lidos numa cópia": "Semgrep: files read from a copy",
+    "Semgrep: nova tentativa com mais tempo": "Semgrep: second attempt with more time",
+    "Bandit": "Bandit",
     # --- Histórico ---
     "Clique na data para abrir o relatório daquela verificação.": "Click the date to open that scan's report.",
     "{n} verificação guardada": "{n} scan stored",

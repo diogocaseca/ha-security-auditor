@@ -396,6 +396,24 @@
   {# Aba "Histórico de verificações" (?ver=historico). #}
   <section class="panel" id="history" role="tabpanel">
     <h2>{{ _("Histórico de verificações") }}</h2>
+    {% if result and result.details.etapas %}
+      {% macro span(s) %}{% if s >= 3600 %}{{ s // 3600 }} h {% endif %}{% if s >= 60 %}{{ s % 3600 // 60 }} min {% endif %}{{ s % 60 }} s{% endmacro %}
+      <details id="step-times">
+        <summary>{{ _("Duração das etapas da varredura aberta") }}</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>{{ _("Etapa") }}</th><th class="num">{{ _("Duração") }}</th></tr></thead>
+            <tbody>
+              {% for e in result.details.etapas | sort(attribute="segundos", reverse=true) %}
+                <tr><td>{{ steps.get(e.etapa, e.etapa) }}
+                  {% for nome, s in e.partes.items() %}<div class="comp-meta">{{ steps.get(nome, nome) }}: {{ span(s) }}</div>{% endfor %}</td>
+                  <td class="num">{{ span(e.segundos) }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    {% endif %}
     {% if history %}
       <p class="muted small">{{ _("Clique na data para abrir o relatório daquela verificação.") }}
         {{ _("{n} verificação guardada", n=history_page.total) if history_page.total == 1 else _("{n} verificações guardadas", n=history_page.total) }}

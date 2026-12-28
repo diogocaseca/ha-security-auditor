@@ -187,6 +187,26 @@ async def test_finished_file_is_reused_until_it_or_the_rules_change(tmp_path, mo
     assert (await scan(_ctx(tmp_path)))["reaproveitados"] == 0
 
 
+async def test_each_part_of_the_step_is_timed(tmp_path, monkeypatch):
+    card = tmp_path / "a.js"
+    card.write_text("eval(x)\n")
+    clock = [0.0]
+
+    async def fake_run_tool(args, **kw):
+        retry = _rule_timeout(args) == static_mod.RETRY_RULE_TIMEOUT
+        clock[0] += 100 if retry else 30
+        return ToolResult(1, json.dumps({"results": [], "errors": [] if retry else [_timeout(card)]}), "")
+
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    monkeypatch.setattr(static_mod.time, "monotonic", lambda: clock[0])
+    ctx = _ctx(tmp_path)
+    with ctx.step("analise_estatica"):
+        await static_mod.run_semgrep(ctx, [card], ("javascript",))
+        clock[0] += 5
+    assert ctx.details["etapas"] == [{"etapa": "analise_estatica", "segundos": 135,
+                                      "partes": {"semgrep_lotes": 30, "semgrep_tentativa": 100}}]
+
+
 async def test_out_of_memory_is_not_stored_as_finished(tmp_path, monkeypatch):
     card = tmp_path / "a.js"
     card.write_text("eval(x)\n")

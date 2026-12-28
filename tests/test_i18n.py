@@ -203,6 +203,9 @@ async def test_report_header_says_how_the_scan_ran(client):
     scan = ScanResult(scan_id="20261226T090002000000Z", started_at="2026-12-26T09:00:02+00:00",
                       finished_at="2026-12-26T10:30:00+00:00", status="concluida",
                       details={"modos": ["horario_fixo", "prioridade_baixa"],
+                               "etapas": [{"etapa": "ofuscacao", "segundos": 19, "partes": {}},
+                                          {"etapa": "analise_estatica", "segundos": 6930,
+                                           "partes": {"semgrep_lotes": 5400, "bandit": 290}}],
                                "nova_tentativa": {"na_fila": 43, "tentados": 12, "terminaram": 8,
                                                   "reaproveitados": 9, "segundos": 1090}})
     storage.save_scan(scan)
@@ -212,5 +215,8 @@ async def test_report_header_says_how_the_scan_ran(client):
     assert ("Modos: horario_fixo, prioridade_baixa" in html) or ("Modes: horario_fixo, prioridade_baixa" in html)
     assert "12 de 43 arquivos tentados, 8 terminaram, 9 reaproveitados" in html or "12 of 43 files tried" in html
     assert "horario_fixo, prioridade_baixa" in en
+    times = html.split('id="step-times"')[1].split("</details>")[0]
+    assert "1 h 55 min 30 s" in times and "1 h 30 min 0 s" in times and "4 min 50 s" in times and "19 s" in times
+    assert times.index("1 h 55 min 30 s") < times.index(">19 s")  # a mais demorada primeiro
     exported = await (await c.get("/api/export.json")).json()
     assert exported["relatorios"][0]["details"] == scan.details

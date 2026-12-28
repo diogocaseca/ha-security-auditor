@@ -153,7 +153,8 @@ a file that finishes is stored for up to 90 days (only the rule, the position an
 message, not the code) and reused while the file, the rules and Semgrep stay the same. A file where two rules run
 out of time, or that takes over 5 min, gives way to the next one. The second attempt has a total time per
 scan (20 min; 10 min with `modo_leve`) and waits for the system to calm down, like the other heavy steps (that wait does not count towards the time set aside). The top of the
-report and the export show the modes used and how many files were tried, finished and reused. A file that finishes no longer shows as partially
+report and the export show the modes used and how many files were tried, finished and reused.
+The History tab and the export also show how long each scan step took. A file that finishes no longer shows as partially
 analysed; one that does not finish, or does not fit in the time, stays, and the finding says which of the
 two happened. Files with syntax errors ("PartialParsing", "Syntax error") do not change with more time
 and stay as they are. When a partially analysed file is identical to the official release (checked by the

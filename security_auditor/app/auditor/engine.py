@@ -116,7 +116,8 @@ class ScanEngine:
             for scanner in self.scanners:
                 ctx.set_progress(scanner.name)
                 try:
-                    found = await scanner.scan(ctx)
+                    with ctx.step(scanner.name):
+                        found = await scanner.scan(ctx)
                     result.findings.extend(found)
                     _LOGGER.info("Scanner %s: %d achados", scanner.name, len(found))
                 except asyncio.CancelledError:

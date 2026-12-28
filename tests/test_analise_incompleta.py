@@ -36,6 +36,7 @@ def _incomplete():
 async def test_finding_is_kept_when_semgrep_does_not_finish_an_unchanged_file(paths, storage, masker):
     engine = _engine(paths, storage, masker, Options(), [Scanner([_eval(), _incomplete()])])
     first = await engine.run()
+    assert [e["etapa"] for e in first.details["etapas"]] == ["falso"]  # o motor mede cada scanner
     engine.scanners = [Scanner([_incomplete()])]  # desta vez o tempo estourou justo na regra do eval
     second = await engine.run()
     kept = [f for f in second.findings if f.rule_id == "auditor.js.eval-dinamico"]

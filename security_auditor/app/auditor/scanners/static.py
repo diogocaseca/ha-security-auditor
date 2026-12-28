@@ -173,7 +173,8 @@ async def run_semgrep(
     for n, (batch, timeout) in enumerate(_batches(targets)):
         if n:
             await ctx.pause()
-        data = await _semgrep_resilient(ctx, configs, extra, home, batch, timeout)
+        with ctx.part("semgrep_lotes" if timeout == SEMGREP_TIMEOUT else "semgrep_grandes"):
+            data = await _semgrep_resilient(ctx, configs, extra, home, batch, timeout)
         results.extend(data.get("results", []))
         for err in data.get("errors", []):
             path = err.get("path") or (err.get("spans") or [{}])[0].get("file")
@@ -189,10 +190,12 @@ async def run_semgrep(
     try:
         if retry := [Path(p) for p, err in incomplete.items()
                      if p not in from_cache and (p.endswith(".py") or _unreadable(err))]:
-            copies = await _retry_in_copies(ctx, configs, extra, home, retry, other, results, incomplete)
+            with ctx.part("semgrep_copias"):
+                copies = await _retry_in_copies(ctx, configs, extra, home, retry, other, results, incomplete)
         if timed_out := {p for p in timed_out | set(copies) if p in incomplete}:
-            await _retry_timeouts(ctx, configs, extra, home, timed_out, other, results, incomplete, copies,
-                                  _RetryQueue(state_path, state, rules_key, stats))
+            with ctx.part("semgrep_tentativa"):
+                await _retry_timeouts(ctx, configs, extra, home, timed_out, other, results, incomplete, copies,
+                                      _RetryQueue(state_path, state, rules_key, stats))
     finally:
         shutil.rmtree(ctx.workdir / COPIES_DIR, ignore_errors=True)
     return results, incomplete
@@ -646,7 +649,8 @@ class StaticAnalysisScanner:
             sg = [_semgrep_failed(err)]
         await ctx.pause()
         ctx.set_progress(self.name, f"Bandit em {len(bandit_dirs)} integrações")
-        bd = await self._bandit(ctx, inv, bandit_dirs)
+        with ctx.part("bandit"):
+            bd = await self._bandit(ctx, inv, bandit_dirs)
         findings.extend(_merge_same_line(sg, bd))
         return findings
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.40.9
+
+- **Duração de cada etapa**: a aba Histórico mostra quanto durou cada etapa da varredura aberta, da mais
+  demorada para a mais rápida, com o Semgrep separado em arquivos pequenos, grandes, lidos em cópia e nova
+  tentativa. Os mesmos números vão na exportação (`details.etapas`).
+
 ## 0.40.8
 
 - **Atualizar o auditor não apaga mais achados de arquivos que o Semgrep não terminou**: eles só eram mantidos
