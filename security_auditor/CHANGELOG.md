@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.41.1
+
+- **Nova tentativa do Semgrep sempre numa cópia**: a correção da 0.41.0 não cobria o arquivo em que o "Permission
+  denied" só aparecia na nova tentativa; ele continuava sem leitura completa.
+- **Pacotes**: só aparece como "sem nada a destacar" o pacote lido por inteiro (antes entravam também os que ainda
+  estavam na fila). Os pacotes menores são analisados primeiro, e um achado de pacote que só mudou de conteúdo não
+  aparece mais como resolvido.
+
 ## 0.41.0
 
 - **Código dentro de pacotes**: o conteúdo de `.whl`, `.zip` e `.tar.gz` que vêm junto com uma integração ou card

@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from auditor.models import Severity
+from auditor.diff import compare
+from auditor.models import ScanResult, Severity
 from auditor.scanners import packages as mod
 from auditor.scanners import static as static_mod
 from auditor.tools import ToolResult
@@ -121,8 +122,33 @@ async def test_what_does_not_fit_in_the_time_continues_next_scan(setup, monkeypa
     (comp / "lib.whl").write_bytes(_zip({"a.py": CLEAN, "b.py": LIBRARY}))
     first = {f.rule_id: f for f in await mod.PackageScanner().scan(ctx)}
     assert "1 de 2 arquivos ficaram para a próxima varredura" in first[mod.RULE_UNREAD].explanation
+    assert mod.RULE_CLEAN not in first  # não foi lido por inteiro: não pode aparecer como "nada a destacar"
     second = {f.rule_id for f in await mod.PackageScanner().scan(_fresh(ctx))}
     assert second == {mod.RULE_COMMON}
+
+
+async def test_small_packages_go_first(setup, monkeypatch):
+    ctx, comp, _ = setup
+    monkeypatch.setattr(mod, "BATCH", 1)
+    monkeypatch.setattr(mod, "BUDGET", 0)
+    (comp / "a-grande.whl").write_bytes(_zip({f"{n}.py": b"x = %d\n" % n for n in range(3)}))
+    (comp / "b-pequeno.zip").write_bytes(_zip({"p.py": CLEAN}))
+    found = {f.rule_id: f for f in await mod.PackageScanner().scan(ctx)}
+    assert "b-pequeno.zip" in found[mod.RULE_CLEAN].snippet and "a-grande" not in found[mod.RULE_CLEAN].snippet
+    assert "a-grande.whl: 3 de 3" in found[mod.RULE_UNREAD].explanation
+
+
+async def test_package_finding_that_changed_is_not_resolved(setup):
+    ctx, comp, _ = setup
+    results = []
+    for files in ({"a.py": LIBRARY}, {"a.py": LIBRARY, "b.pyd": b"MZxx"}, {"a.py": CLEAN}):
+        (comp / "lib.whl").write_bytes(_zip(files))
+        results.append(ScanResult(scan_id=str(len(results)), started_at="x",
+                                  findings=await mod.PackageScanner().scan(_fresh(ctx))))
+    compare(results[1], results[0])
+    assert results[1].resolved == [] and results[1].findings[0].is_new
+    compare(results[2], results[1])  # deixou mesmo de ter: resolvido
+    assert [r["rule_id"] for r in results[2].resolved] == [mod.RULE_COMMON]
 
 
 async def test_size_limit_and_package_without_code(setup, monkeypatch):

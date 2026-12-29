@@ -153,7 +153,7 @@ conferido; se ele ainda existir, volta como novo quando o Semgrep terminar o arq
 
 **Nova tentativa nos arquivos que estouraram o tempo.** Na passada normal, cada regra tem 30 s por
 arquivo. Nos arquivos em que alguma regra passou disso, o Semgrep roda de novo, um arquivo por vez, com
-120 s por regra (inclusive os que o Semgrep só consegue ler numa cópia). A fila é um rodízio entre as
+120 s por regra e sempre numa cópia (há arquivos que ele só consegue abrir assim). A fila é um rodízio entre as
 varreduras: primeiro os que nunca tiveram a tentativa ou mudaram, depois os que a tiveram há mais tempo.
 O resultado de um arquivo que termina fica guardado por até 90 dias (só a regra, a posição e a mensagem de
 erro mascarada, sem o código) e é reaproveitado enquanto o arquivo, as regras e o Semgrep não mudarem.

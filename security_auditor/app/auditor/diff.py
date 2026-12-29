@@ -10,6 +10,7 @@ from .models import ScanResult
 # Achados que descrevem eventos de um intervalo ("picos desde a última varredura"), não problemas do componente:
 # o da rodada anterior sai porque o intervalo passou, não porque algo foi corrigido. Ficam fora de "Resolvidos".
 EVENT_RULES = frozenset({"auditor.addon.pico-trafego-saida"})
+PACKAGE_PREFIX = "auditor.pacote."
 
 
 def compare(current: ScanResult, previous: ScanResult | None,
@@ -44,6 +45,12 @@ def compare(current: ScanResult, previous: ScanResult | None,
     affected = {(f.component_type, f.component) for f in gone if f.fingerprint in unchecked}
     unchecked |= {f.fingerprint for f in gone if (f.category in DERIVED or f.rule_id == CHANGE_RULE)
                   and (f.component_type, f.component) in affected}
+
+    # O achado de um pacote muda de identidade quando muda o que as regras viram nele (outra versão, ou a análise
+    # avançou): continua lá, não foi resolvido.
+    packages = {(f.component_type, f.component, f.rule_id, f.file) for f in current.findings
+                if f.rule_id.startswith(PACKAGE_PREFIX)}
+    unchecked |= {f.fingerprint for f in gone if (f.component_type, f.component, f.rule_id, f.file) in packages}
 
     current.resolved = [
         {

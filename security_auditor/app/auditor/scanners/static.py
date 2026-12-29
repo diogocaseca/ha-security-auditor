@@ -235,7 +235,8 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
     Os resultados entram junto com os da primeira passada (sem repetir); o arquivo que terminou deixa de ser
     "analisado só em parte", a não ser que tenha outro erro (de sintaxe, por exemplo), e o resultado dele fica
     guardado para as próximas varreduras.
-    ``copies``: arquivos que o Semgrep não abre no lugar original; a tentativa usa a cópia.
+    A tentativa roda sempre numa cópia (a de ``copies``, se já existe): em parte dos arquivos de /config o "Permission
+    denied" só aparece aqui, porque na primeira passada o Semgrep desistiu antes, por tempo.
     """
     started = _now()
     deadline = started + (RETRY_BUDGET_LIGHT if ctx.profile.light else RETRY_BUDGET)
@@ -260,7 +261,7 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
             break
         await ctx.pause()
         tried += 1
-        target = copies.get(path, path)
+        target = copies.get(path) or _retry_copy(ctx, path, tried)
         # Antes de rodar: se a varredura for interrompida neste arquivo, a próxima começa por outro.
         entry: dict[str, Any] = {"em": time.time()}
         queue.state[digests[path]] = entry
@@ -306,6 +307,18 @@ async def _retry_timeouts(ctx: ScanContext, configs: list[str], extra: list[str]
     for path in files:
         if path in incomplete and incomplete[path].get("tipo") == "Timeout" and "nova_tentativa" not in incomplete[path]:
             incomplete[path] = {**incomplete[path], "sem_tempo": left_out}
+
+
+def _retry_copy(ctx: ScanContext, path: str, n: int) -> str:
+    """Cópia do arquivo na pasta de trabalho (apagada por ``run_semgrep``); sem poder copiar, o próprio arquivo."""
+    copy = ctx.workdir / COPIES_DIR / f"tentativa-{n}" / Path(path).name
+    try:
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, copy)
+    except OSError as err:
+        _LOGGER.warning("Nova tentativa sem cópia de %s: %s", Path(path).name, type(err).__name__)
+        return path
+    return str(copy)
 
 
 def _rules_key(rules_dir: Path, rule_dirs: tuple[str, ...]) -> str:

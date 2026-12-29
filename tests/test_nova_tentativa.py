@@ -47,7 +47,7 @@ async def test_timed_out_rule_gets_a_second_attempt(tmp_path, monkeypatch):
                                                         _timeout(fine2)]}), "")
         (f,) = files  # nova tentativa: um arquivo por vez, sem limite de estouros
         errors = []
-        if f == str(fine2):  # a nova tentativa termina, mas revela um erro de sintaxe que a primeira não mostrou
+        if Path(f).name == fine2.name:  # a nova tentativa termina, mas revela um erro de sintaxe que a primeira não mostrou
             errors = [{"type": ["PartialParsing", [{"path": f, "start": {"line": 7}}]], "path": f, "message": "y"}]
         return ToolResult(1, json.dumps({"results": [_hit(Path(f))], "errors": errors}), "")
 
@@ -55,7 +55,8 @@ async def test_timed_out_rule_gets_a_second_attempt(tmp_path, monkeypatch):
     results, incomplete = await static_mod.run_semgrep(_ctx(tmp_path), [card, other, fine, fine2],
                                                        ("javascript",))
     retries = [c for c in calls if c[1] == static_mod.RETRY_RULE_TIMEOUT]
-    assert sorted(c[0][0] for c in retries) == sorted([str(card), str(other), str(fine2)])
+    assert sorted(Path(c[0][0]).name for c in retries) == sorted([card.name, other.name, fine2.name])
+    assert not {c[0][0] for c in retries} & {str(card), str(other), str(fine2)}  # sempre numa cópia
     assert all(c[2] == str(static_mod.RETRY_THRESHOLD) for c in retries)
     assert str(card) not in incomplete  # terminou: deixa de ser "analisado só em parte"
     assert incomplete[str(other)]["tipo"] == "PartialParsing"  # o erro de sintaxe continua
@@ -98,7 +99,7 @@ async def test_second_attempt_respects_the_time_budget(tmp_path, monkeypatch):
     monkeypatch.setattr(static_mod, "_now", lambda: clock[0])
     monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
     _, incomplete = await static_mod.run_semgrep(_ctx(tmp_path), files, ("javascript",))
-    assert retried == [str(files[0])]  # o menor primeiro; depois o orçamento acabou
+    assert [Path(r).name for r in retried] == ["f0.js"]  # o menor primeiro; depois o orçamento acabou
     assert str(files[0]) not in incomplete
     assert all(incomplete[str(f)].get("sem_tempo") for f in files[1:])
     comp = type("C", (), {"name": "c", "component_type": "frontend"})
@@ -155,7 +156,7 @@ async def test_finished_file_is_reused_until_it_or_the_rules_change(tmp_path, mo
         targets = [Path(a) for a in args if a.endswith(".js")]
         limit = _rule_timeout(args)
         calls.extend((t.name, limit) for t in targets)
-        if limit == static_mod.RETRY_RULE_TIMEOUT and targets[0] == done:
+        if limit == static_mod.RETRY_RULE_TIMEOUT and targets[0].name == done.name:
             hit = {**_hit(done, line=1, offset=3), "extra": {"lines": "eval(segredo_do_arquivo)",
                                                           "metadata": {"titulo": "Eval"}}}
             partial = {"type": ["PartialParsing", [{"path": str(done), "start": {"line": 9}}]], "path": str(done),
@@ -346,6 +347,25 @@ async def test_file_that_times_out_and_cannot_be_opened_uses_the_copy(tmp_path, 
     assert [r["path"] for r in results] == [str(card)] and not incomplete
     assert [c[0] == str(card) for c in calls] == [True, False, False]
     assert ctx.details["nova_tentativa"]["terminaram"] == 1
+
+
+async def test_permission_error_only_in_the_second_attempt_is_avoided_with_a_copy(tmp_path, monkeypatch):
+    """Na primeira passada só o tempo estoura; o original não abriria na nova tentativa, a cópia abre."""
+    card = tmp_path / "a.js"
+    card.write_text("eval(x)\n")
+
+    async def fake_run_tool(args, **kw):
+        if _rule_timeout(args) != static_mod.RETRY_RULE_TIMEOUT:
+            return ToolResult(1, json.dumps({"results": [], "errors": [_timeout(card)]}), "")
+        errors = [{"type": "Other syntax error", "path": args[-1], "message": "Unix_error: Permission denied open"}]
+        assert Path(args[-1]).read_text() == card.read_text()
+        return ToolResult(1, json.dumps({"results": [], "errors": errors if args[-1] == str(card) else []}), "")
+
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    ctx = _ctx(tmp_path)
+    _, incomplete = await static_mod.run_semgrep(ctx, [card], ("javascript",))
+    assert not incomplete and ctx.details["nova_tentativa"]["terminaram"] == 1
+    assert not (ctx.workdir / static_mod.COPIES_DIR).exists()
 
 
 async def test_unopened_file_is_not_finished_nor_reused(tmp_path, monkeypatch):

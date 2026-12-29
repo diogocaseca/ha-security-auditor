@@ -276,7 +276,9 @@ class PackageScanner:
             used = {d for pkg in packages for d in pkg.code.values()}
             for digest in used & cache.keys():
                 cache[digest]["em"] = time.time()
-            todo = [workdir / d for pkg in packages for d in dict.fromkeys(pkg.code.values()) if d not in cache]
+            # Pacotes menores primeiro: um grande gastava o tempo todo e os de um arquivo só ficavam de fora.
+            todo = [workdir / d for pkg in sorted(packages, key=lambda p: len(p.code))
+                    for d in dict.fromkeys(pkg.code.values()) if d not in cache]
             todo = list(dict.fromkeys(todo))
             deadline = _now() + (BUDGET_LIGHT if ctx.profile.light else BUDGET)
             for i in range(0, len(todo), BATCH):
@@ -348,18 +350,18 @@ def _findings(inv: Inventory, comp: Component, packages: list[Package], cache: d
             out.append(_review(comp, rel, pkg, hits))
         elif hits:
             common.append((rel, hits))
-        elif pkg.code:
+        elif pkg.code and not (pkg.problems or missing or partial):  # só o que foi lido por inteiro
             clean.append(pkg)
     if common:
         out.append(_common(comp, common))
     if clean:
         out.append(_summary(comp, RULE_CLEAN, Severity.INFO, "Código dentro de pacotes, sem nada a destacar",
-                            f"O componente traz {len(clean)} pacote(s) compactado(s) com código em que nenhuma regra de "
-                            "nível Médio ou maior foi acionada.",
+                            f"O componente traz {len(clean)} pacote(s) compactado(s) com código lido por inteiro em "
+                            "que nenhuma regra de nível Médio ou maior foi acionada.",
                             "Nenhuma ação obrigatória.",
                             "Code inside packages, nothing to highlight",
-                            f"The component ships {len(clean)} compressed package(s) with code in which no rule of "
-                            "Medium level or above matched.",
+                            f"The component ships {len(clean)} compressed package(s) with fully read code in which "
+                            "no rule of Medium level or above matched.",
                             "No action required.",
                             [f"{inv.rel(p.path)} ({len(p.code)})" for p in clean]))
     if unread:

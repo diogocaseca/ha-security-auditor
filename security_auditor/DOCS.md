@@ -147,7 +147,7 @@ new when Semgrep finishes the file.
 
 **Second attempt on files that ran out of time.** In the normal pass each rule has 30 s per file. On
 files where a rule went over that, Semgrep runs again, one file at a time, with 120 s per rule
-(including those Semgrep can only read in a copy). The queue rotates between scans: first the files that
+and always on a copy (some files can only be opened that way). The queue rotates between scans: first the files that
 never had the attempt or have changed, then those that had it longest ago. The result of
 a file that finishes is stored for up to 90 days (only the rule, the position and the masked error
 message, not the code) and reused while the file, the rules and Semgrep stay the same. A file where two rules run
