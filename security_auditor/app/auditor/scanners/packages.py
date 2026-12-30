@@ -34,7 +34,7 @@ from ..inventory import Component, Inventory
 from ..models import ComponentType, Finding, Severity, en_text
 from ..resources import postponed
 from ..tools import ToolTimeoutError, run_tool
-from . import static
+from . import static, text_search
 from .base import ScanContext
 from .obfuscation import _MAGIC, _NATIVE_SUFFIXES, _TEXTS, _scan_python
 
@@ -220,22 +220,34 @@ async def _analyse(ctx: ScanContext, batch: list[Path]) -> dict[str, dict[str, A
     data = await static._semgrep_resilient(ctx, configs, ["--max-memory", str(memory)] if memory else [],
                                            ctx.workdir / "semgrep-home", batch)
     for r in data.get("results", []):
-        meta = (r.get("extra") or {}).get("metadata") or {}
-        rule = str(r.get("check_id", ""))
-        rule = rule[max(rule.find("auditor."), 0):]
-        path, start = Path(r["path"]), r.get("start") or {}
-        sev = static.SEVERITY_BY_LABEL.get(str(meta.get("severidade", "media")), Severity.MEDIUM)
-        if rule == static.TOKEN_RULE and static._token_to_local_api(path, start.get("offset")):
-            rule, sev = static.LOCAL_TOKEN_RULE, Severity.LOW
-        if path.name in out:
-            title = str(meta.get("titulo") or rule)
-            out[path.name]["achados"].append([rule, int(sev), title, str(meta.get("titulo_en") or title),
-                                              start.get("line")])
+        _add_semgrep(out, r)
+    errors: dict[str, str] = {}
     for err in data.get("errors", []):
         name = Path(err.get("path") or (err.get("spans") or [{}])[0].get("file") or "").name
         if name in out:
             out[name]["parcial"] = True
+            kind = err.get("type")
+            errors[name] = str(kind[0] if isinstance(kind, list) and kind else kind)
+    for p in batch:
+        if p.suffix != ".py" and errors.get(p.name) in static.BLIND_ERRORS | {"Timeout"}:
+            found = {h[0] for h in out[p.name]["achados"]}
+            for r in text_search.search(p, ctx.paths.rules_dir):
+                if r["check_id"] not in found:
+                    _add_semgrep(out, r)
     return out
+
+
+def _add_semgrep(out: dict[str, dict[str, Any]], r: dict[str, Any]) -> None:
+    meta = (r.get("extra") or {}).get("metadata") or {}
+    rule = static._rule_id(r)
+    path, start = Path(r["path"]), r.get("start") or {}
+    sev = static.SEVERITY_BY_LABEL.get(str(meta.get("severidade", "media")), Severity.MEDIUM)
+    if rule == static.TOKEN_RULE and static._token_to_local_api(path, start.get("offset")):
+        rule, sev = static.LOCAL_TOKEN_RULE, Severity.LOW
+    if path.name in out:
+        title = str(meta.get("titulo") or rule)
+        out[path.name]["achados"].append([rule, int(sev), title, str(meta.get("titulo_en") or title),
+                                          start.get("line")])
 
 
 def _add_bandit(out: dict[str, dict[str, Any]], texts: dict[str, str], r: dict[str, Any]) -> None:

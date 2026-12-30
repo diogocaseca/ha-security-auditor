@@ -8,6 +8,7 @@ justamente nesses lugares.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -24,6 +25,7 @@ from ..inventory import Component, Inventory
 from ..models import ComponentType, Finding, Severity, en_text
 from ..resources import postponed
 from ..tools import ToolTimeoutError, run_tool
+from . import text_search
 from .base import ScanContext
 
 _LOGGER = logging.getLogger(__name__)
@@ -202,7 +204,30 @@ async def run_semgrep(
                                       _RetryQueue(state_path, state, rules_key, stats))
     finally:
         shutil.rmtree(ctx.workdir / COPIES_DIR, ignore_errors=True)
+    await asyncio.to_thread(_search_unread, ctx.paths.rules_dir, results, incomplete)
     return results, incomplete
+
+
+# Erros em que nenhuma regra vê o arquivo de JavaScript (testado com iscas: "Syntax error" não acha nem um eval no
+# começo do arquivo). Em "PartialParsing" só o trecho do erro escapa; no Python, o Bandit lê o arquivo assim mesmo.
+BLIND_ERRORS = frozenset({"Syntax error", "Other syntax error", "Lexical error", "Out of memory", "Tempo esgotado",
+                          "Falha do Semgrep"})
+
+
+def _search_unread(rules_dir: Path, results: list[dict[str, Any]], incomplete: dict[str, dict[str, Any]]) -> None:
+    """Busca por texto nos .js que o Semgrep não leu ou não terminou; não repete regra que ele já achou no arquivo."""
+    known = {(r.get("path"), _rule_id(r)) for r in results}
+    for path, err in incomplete.items():
+        if not path.endswith(JS_SUFFIXES) or err["tipo"] not in BLIND_ERRORS | {"Timeout"}:
+            continue
+        if err["tipo"] in BLIND_ERRORS:
+            incomplete[path] = {**err, "cego": True}
+        results.extend(r for r in text_search.search(Path(path), rules_dir) if (path, r["check_id"]) not in known)
+
+
+def _rule_id(r: dict[str, Any]) -> str:
+    check_id = str(r.get("check_id", ""))
+    return check_id[check_id.find("auditor."):] if "auditor." in check_id else check_id
 
 
 def _rule_timeout(err: dict[str, Any]) -> bool:
@@ -720,12 +745,12 @@ def _from_semgrep(r: dict[str, Any], inv: Inventory) -> Finding | None:
     if comp is None:
         return None
     meta = (r.get("extra") or {}).get("metadata") or {}
-    check_id = str(r.get("check_id", ""))
-    rule_id = check_id[check_id.find("auditor.") :] if "auditor." in check_id else check_id
+    rule_id = _rule_id(r)
     start = r.get("start") or {}
     end = r.get("end") or {}
     if rule_id == TOKEN_RULE and _token_to_local_api(path, start.get("offset")):
         return _local_api_token(comp, inv.rel(path), path, start, end)
+    note, note_en = _TEXT_NOTE if r.get("texto") else ("", "")
     return Finding(
         component=comp.name,
         component_type=comp.component_type,
@@ -733,11 +758,11 @@ def _from_semgrep(r: dict[str, Any], inv: Inventory) -> Finding | None:
         rule_id=rule_id,
         severity=SEVERITY_BY_LABEL.get(str(meta.get("severidade", "media")), Severity.MEDIUM),
         title=str(meta.get("titulo") or (r.get("extra") or {}).get("message") or rule_id),
-        explanation=" ".join(str(meta.get("explicacao", "")).split()),
+        explanation=" ".join(str(meta.get("explicacao", "")).split()) + note,
         recommendation=" ".join(str(meta.get("recomendacao", "Revise o trecho.")).split()),
         en=en_text(
             str(meta.get("titulo_en") or (r.get("extra") or {}).get("message") or rule_id),
-            " ".join(str(meta.get("explicacao_en", "")).split()),
+            " ".join(str(meta.get("explicacao_en", "")).split()) + note_en,
             " ".join(str(meta.get("recomendacao_en", "Review the snippet.")).split()),
         ) if meta.get("titulo_en") else None,
         file=inv.rel(path),
@@ -747,6 +772,10 @@ def _from_semgrep(r: dict[str, Any], inv: Inventory) -> Finding | None:
     )
 
 
+_TEXT_NOTE = ((" Encontrado por busca de texto, porque o Semgrep não leu o arquivo por inteiro: pode ser um comentário ou "
+               "outro uso inofensivo."),
+              (" Found by text search, because Semgrep did not read the whole file: it may be a comment or another "
+               "harmless use."))
 TOKEN_RULE = "auditor.js.acesso-token-ha"
 LOCAL_TOKEN_RULE = "auditor.js.token-api-local"
 _TOKEN_WINDOW = 400  # bytes antes do token onde o fetch tem de estar
@@ -867,6 +896,8 @@ def _incomplete_finding(comp: Any, rel: str, path: Path, err: dict[str, Any], me
         note_en += " The second attempt with more time did not fit in the time set aside for it in this scan; the files left out go first next time."
     detail = f" Mensagem do Semgrep: {message}" if message else ""
     detail_en = f" Semgrep message: {message}" if message else ""
+    if err.get("cego"):
+        return _unread_finding(comp, rel, path, kind, line, note + detail, note_en + detail_en)
     return Finding(
         component=comp.name,
         component_type=comp.component_type,
@@ -890,6 +921,35 @@ def _incomplete_finding(comp: Any, rel: str, path: Path, err: dict[str, Any], me
         # Identidade = o arquivo. O tipo do erro (Timeout, falta de memória, erro de sintaxe) muda de uma rodada
         # para outra conforme a carga da máquina; com ele na identidade, o mesmo achado aparecia como resolvido e novo.
         extra={"fingerprint_key": "incompleta", "chave_estavel": True, "erro": kind},
+    )
+
+
+def _unread_finding(comp: Any, rel: str, path: Path, kind: str, line: int | None, note: str, note_en: str) -> Finding:
+    """Nenhuma regra do Semgrep viu o arquivo. Mesma regra e identidade do "só em parte": o tipo de erro varia."""
+    return Finding(
+        component=comp.name,
+        component_type=comp.component_type,
+        category="analise_incompleta",
+        rule_id="auditor.analise-incompleta",
+        severity=Severity.INFO,
+        title="Arquivo não analisado pelo Semgrep",
+        explanation=(f"O Semgrep não conseguiu ler o arquivo ({kind}), então as regras dele não viram nada aqui. O "
+                     "auditor procurou os sinais principais por texto (eval, código remoto, decodificar e executar, "
+                     "token do Home Assistant, destinos suspeitos), o que é menos preciso; o que achou aparece à parte. "
+                     "Quase sempre é código válido que o Semgrep não entende, mas também pode ser proposital para fugir "
+                     "da análise." + note),
+        recommendation="Se o componente for pouco conhecido, revise este arquivo manualmente.",
+        en=en_text("File not analysed by Semgrep",
+                   f"Semgrep could not read the file ({kind}), so its rules saw nothing here. The auditor searched for "
+                   "the main signs as text (eval, remote code, decode and run, Home Assistant token, suspicious "
+                   "destinations), which is less precise; what it found is listed separately. It is almost always valid "
+                   "code Semgrep does not understand, but it can also be deliberate to evade analysis." + note_en,
+                   _MANUAL_REVIEW_EN),
+        file=rel,
+        line=line,
+        snippet=read_snippet(path, line, line) if line else None,
+        source="semgrep",
+        extra={"fingerprint_key": "incompleta", "chave_estavel": True, "erro": kind, "cego": True},
     )
 
 

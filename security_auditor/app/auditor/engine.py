@@ -23,7 +23,7 @@ from .capabilities import (
 from .config import Options, Paths
 from .diff import compare
 from .masking import Masker
-from .models import Finding, ScanResult
+from .models import Finding, ScanResult, Severity
 from .net import SafeHttpClient
 from .resources import guard_from_options, profile_from_options
 from .scanners.base import ScanContext, Scanner
@@ -216,9 +216,11 @@ class ScanEngine:
         self._keep_unfinished(result, ctx)
         # Antes de agrupar por componente: depois, o achado agrupado só traz o tipo de erro de um dos arquivos.
         unfinished = {(f.component_type, f.component, f.file) for f in result.findings
-                      if f.rule_id == INCOMPLETE_RULE and f.file and f.extra.get("erro") in RULE_NOT_RUN}
+                      if f.rule_id == INCOMPLETE_RULE and f.file
+                      and (f.extra.get("erro") in RULE_NOT_RUN or f.extra.get("cego"))}
         result.findings = _group_repeats(_dedupe(result.findings))
         _note_official(result.findings, ctx.official_files)
+        _raise_unread(result.findings, ctx.official_files)
         cap_test_files(result.findings)
         # Antes da comparação: a identidade de cada achado usa o trecho já mascarado.
         self._sanitize(result)
@@ -320,7 +322,8 @@ _KEPT_NOTE = (("(Achado da varredura anterior: nesta rodada o Semgrep não termi
                "since.)"))
 
 
-# Erros do Semgrep em que uma regra (ou todas) não rodou no arquivo. Erro de sintaxe não entra: nele as regras rodam.
+# Erros do Semgrep em que uma regra (ou todas) não rodou no arquivo. Os outros em que ele não viu nada (erro de sintaxe
+# no arquivo inteiro) vêm marcados com ``cego``; em "PartialParsing" as regras rodam.
 RULE_NOT_RUN = frozenset({"Timeout", "Tempo esgotado", "Out of memory", "Falha do Semgrep"})
 RULES_VERSION = "versao_regras"  # em extra: versão do auditor que gerou o achado
 RULES_KEY = "regras"  # em extra: ``analysis_key`` das regras que geraram o achado
@@ -374,6 +377,31 @@ def _note_official(findings: list[Finding], official: set[str]) -> None:
             f.en["explanation"] = f"{f.en['explanation']}{en}"
 
 
+_UNREAD_NOTE = ((" Este arquivo também não foi confirmado como igual ao da release oficial do autor, por isso o nível "
+                 "Médio."),
+                (" This file was also not confirmed as identical to the author's official release, hence the Medium "
+                 "level."))
+
+
+def _raise_unread(findings: list[Finding], official: set[str]) -> None:
+    """Arquivo que o Semgrep não leu e que a integridade não confirmou: ninguém respondeu por ele, sobe para Médio.
+
+    Sem nenhum arquivo confirmado (integridade não rodou ou sem internet), não dá para distinguir: fica como está.
+    """
+    if not official:
+        return
+    for f in findings:
+        if f.rule_id != INCOMPLETE_RULE or not f.extra.get("cego") or f.severity >= Severity.MEDIUM:
+            continue
+        files = [x for x in (f.extra.get("arquivos") or [f.file]) if x]
+        if f.extra.get("iguais_release", 0) >= len(files):
+            continue
+        f.severity = Severity.MEDIUM
+        f.explanation += _UNREAD_NOTE[0]
+        if f.en and f.en.get("explanation"):
+            f.en["explanation"] += _UNREAD_NOTE[1]
+
+
 def _group_repeats(findings: list[Finding]) -> list[Finding]:
     """Junta as repetições da mesma regra no mesmo arquivo (e a análise incompleta por componente).
 
@@ -386,7 +414,7 @@ def _group_repeats(findings: list[Finding]) -> list[Finding]:
     out: list[Finding] = []
     for f in findings:
         if f.rule_id == "auditor.analise-incompleta":
-            key = ("incompleta", f.component_type, f.component)
+            key = ("incompleta", f.component_type, f.component, bool(f.extra.get("cego")))
         elif f.file and f.line is not None:
             key = ("linha", f.component_type, f.component, f.file, f.rule_id)
         else:

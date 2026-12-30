@@ -161,6 +161,13 @@ and stay as they are. When a partially analysed file is identical to the officia
 integrity verification), the finding says so: it hides nothing, but it helps tell an author's library
 apart from a file changed in your installation.
 
+**Files Semgrep cannot read.** In some cards Semgrep does not understand the syntax of the whole file ("Syntax
+error") or runs out of memory, and no rule sees anything. In those cases the finding says "File not analysed by
+Semgrep" (instead of "only partially") and the auditor searches for the main signs as text: `eval`/`Function`,
+remote code, decode and run, Home Assistant token, suspicious destinations and hard-coded IP. It is less precise
+and the finding says so. If the file is also not confirmed as identical to the official release, the level goes up
+to Medium. With "PartialParsing" the rules do run and only the part near the error can be missed.
+
 **Code inside packages.** An integration can ship its own code and its libraries inside `.whl`, `.zip` or
 `.tar.gz` files. The auditor opens these packages (including a zip with another extension and a package inside
 a package), without running or installing anything, and puts the code through the same rules. Common libraries

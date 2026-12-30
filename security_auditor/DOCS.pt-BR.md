@@ -168,6 +168,13 @@ mudam com mais tempo e ficam como estão. Quando o arquivo analisado só em part
 oficial (conferido pela verificação de integridade), o achado diz isso: não esconde nada, mas ajuda a
 separar uma biblioteca do autor de um arquivo alterado na sua instalação.
 
+**Arquivos que o Semgrep não lê.** Em alguns cards o Semgrep não entende a sintaxe do arquivo inteiro ("Syntax
+error") ou fica sem memória, e nenhuma regra vê nada. Nesses casos o achado diz "Arquivo não analisado pelo
+Semgrep" (e não "só em parte") e o auditor procura os sinais principais por texto: `eval`/`Function`, código
+remoto, decodificar e executar, token do Home Assistant, destinos suspeitos e IP fixo. É menos preciso e o achado
+avisa. Se o arquivo também não for confirmado como igual ao da release oficial, o nível sobe para Médio. Em
+"PartialParsing" as regras rodam e só o trecho perto do erro pode escapar.
+
 **Código dentro de pacotes.** Uma integração pode trazer o próprio código e as bibliotecas dentro de `.whl`,
 `.zip` ou `.tar.gz`. O auditor abre esses pacotes (inclusive um zip com outra extensão e um pacote dentro de
 outro), sem executar nem instalar nada, e passa o código pelas mesmas regras. Bibliotecas comuns usam `eval`,

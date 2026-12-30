@@ -169,8 +169,8 @@ async def test_finished_file_is_reused_until_it_or_the_rules_change(tmp_path, mo
     async def scan(ctx):
         calls.clear()
         results, incomplete = await static_mod.run_semgrep(ctx, [done, slow], ("javascript",))
-        assert [(r["path"], r["start"]["offset"], r["extra"]["metadata"]["titulo"]) for r in results] == [
-            (str(done), 3, "Eval")]
+        assert [(r["path"], r["start"]["offset"], r["extra"]["metadata"]["titulo"]) for r in results
+                if not r.get("texto")] == [(str(done), 3, "Eval")]
         assert incomplete[str(done)]["tipo"] == "PartialParsing" and incomplete[str(done)]["linha"] == 9
         assert incomplete[str(slow)]["nova_tentativa"] == static_mod.RETRY_RULE_TIMEOUT
         return ctx.details["nova_tentativa"]

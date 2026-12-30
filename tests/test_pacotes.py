@@ -159,3 +159,18 @@ async def test_size_limit_and_package_without_code(setup, monkeypatch):
     (comp / "lib.whl").write_bytes(_zip({"a.py": LIBRARY}))
     found = await mod.PackageScanner().scan(_fresh(ctx))
     assert [f.rule_id for f in found] == [mod.RULE_UNREAD] and "grande demais" in found[0].explanation
+
+
+async def test_js_semgrep_cannot_read_inside_a_package_is_searched_as_text(setup, monkeypatch):
+    ctx, comp, _ = setup
+    (comp / "painel.zip").write_bytes(_zip({"p.js": b"eval(atob(s))\n"}))
+
+    async def fake_run_tool(args, **kw):
+        error = {"type": "Syntax error", "path": args[-1], "message": "x"}
+        return ToolResult(0, json.dumps({"results": [], "errors": [error]}), "")
+
+    monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
+    found = {f.rule_id: f for f in await mod.PackageScanner().scan(ctx)}
+    assert found[mod.RULE].severity == Severity.CRITICAL
+    assert "[auditor.js.ofuscacao-decodifica-e-executa] p.js:1" in found[mod.RULE].snippet
+    assert "1 arquivo(s) analisado(s) só em parte" in found[mod.RULE_UNREAD].explanation

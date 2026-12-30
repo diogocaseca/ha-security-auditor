@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.42.0
+
+- **Arquivos que o Semgrep não lê**: com "Syntax error" ou falta de memória nenhuma regra via o arquivo, mas o
+  relatório dizia "analisado só em parte". Agora ele diz "não analisado", e o auditor procura os sinais principais
+  por texto (eval, código remoto, decodificar e executar, token do HA, destinos suspeitos).
+- Um arquivo assim que também não foi confirmado como igual ao da release oficial sobe para Médio.
+
 ## 0.41.1
 
 - **Nova tentativa do Semgrep sempre numa cópia**: a correção da 0.41.0 não cobria o arquivo em que o "Permission

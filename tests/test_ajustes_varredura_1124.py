@@ -240,7 +240,7 @@ async def test_semgrep_crash_isolates_the_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(static_mod, "run_tool", fake_run_tool)
     results, incomplete = await static_mod.run_semgrep(_ctx(tmp_path), files, ("javascript",))
-    assert sorted(r["path"] for r in results) == sorted(str(f) for f in files if str(f) != bad)
+    assert sorted(r["path"] for r in results if not r.get("texto")) == sorted(str(f) for f in files if str(f) != bad)
     assert list(incomplete) == [bad] and incomplete[bad]["tipo"] == "Falha do Semgrep"
     assert "engine was killed" in incomplete[bad]["mensagem"]
 
