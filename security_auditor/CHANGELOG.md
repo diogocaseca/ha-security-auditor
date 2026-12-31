@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.42.1
+
+- **Busca por texto**: não aponta mais `Function` com texto fixo entre crases nem a palavra dentro de uma expressão
+  regular. Um achado da busca por texto que deixa de existir sai do relatório, em vez de ser mantido.
+
 ## 0.42.0
 
 - **Arquivos que o Semgrep não lê**: com "Syntax error" ou falta de memória nenhuma regra via o arquivo, mas o

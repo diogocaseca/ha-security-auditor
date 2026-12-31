@@ -769,6 +769,7 @@ def _from_semgrep(r: dict[str, Any], inv: Inventory) -> Finding | None:
         line=start.get("line"),
         snippet=read_snippet(path, start.get("line"), end.get("line"), start.get("col"), end.get("col")),
         source="semgrep",
+        extra={"texto": True} if r.get("texto") else {},
     )
 
 

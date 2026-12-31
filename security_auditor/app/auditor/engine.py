@@ -27,7 +27,7 @@ from .models import Finding, ScanResult, Severity
 from .net import SafeHttpClient
 from .resources import guard_from_options, profile_from_options
 from .scanners.base import ScanContext, Scanner
-from .scanners.static import analysis_key
+from .scanners.static import _TEXT_NOTE, analysis_key
 from .scheduler import USER_CANCEL
 from .scoring import summarize
 from .storage import Storage, component_key, finding_key
@@ -267,6 +267,8 @@ class ScanEngine:
             # não dá mais (falso positivo corrigido) sai, mesmo num arquivo que o Semgrep nunca termina.
             if ((old.component_type, old.component, old.file) not in unfinished or old.rule_id == INCOMPLETE_RULE
                     or _rules_of(old) != rules
+                    # A busca por texto roda de novo a cada varredura: se não achou agora, não é por falta de tempo.
+                    or old.extra.get("texto") or _TEXT_NOTE[0] in old.explanation  # a 0.42.0 não gravava a marca
                     or "semgrep" not in old.extra.get("sources", [old.source]) or old.category in DERIVED
                     or not now or now != before.get(key) or old.fingerprint in current):
                 continue

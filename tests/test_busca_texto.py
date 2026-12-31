@@ -32,6 +32,7 @@ def _found(tmp_path: Path, code: str) -> set[str]:
     ("window.eval(x)", {"eval-dinamico"}),
     ("var f=new Function('hass',c)", {"eval-dinamico"}),
     ("return Function(`return ${i}`)()", {"eval-dinamico"}),
+    ("return Function(`return $`+i)()", {"eval-dinamico"}),
     ("eval(atob('YWxlcnQ='))", {"eval-dinamico", "ofuscacao-decodifica-e-executa"}),
     ("var q=atob(s);q=q.trim();eval(q)", {"eval-dinamico", "ofuscacao-decodifica-e-executa"}),
     ("setTimeout(atob(s),1)", {"ofuscacao-decodifica-e-executa"}),
@@ -41,6 +42,8 @@ def _found(tmp_path: Path, code: str) -> set[str]:
     ("this.hass?.auth?.data?.access_token", {"acesso-token-ha"}),
     # O que não conta
     ("Function('return this')()", set()),
+    ("return this||Function(`return this`)()", set()),
+    ("var k=/FileTime|Function(?:Address|End)?|Goto/", set()),
     ("eval('1+1')", set()),
     ("class P{eval(a,b){return a}}", set()),
     ("p.eval(x);medieval(x);x instanceof Function", set()),

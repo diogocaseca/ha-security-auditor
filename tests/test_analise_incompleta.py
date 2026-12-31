@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from auditor.config import Options
 from auditor.models import Severity
+from auditor.scanners.static import _TEXT_NOTE
 
 from .conftest import make_finding
 from .test_engine_web import _engine
@@ -166,3 +167,16 @@ async def test_finding_in_a_file_that_ran_out_of_time_is_not_resolved(paths, sto
     assert not any(f.rule_id == "auditor.js.eval-dinamico" for f in second.findings)
     # Só o do arquivo que foi analisado por inteiro conta como resolvido.
     assert [r["file"] for r in second.resolved] == ["custom_components/studio/www/b.js"]
+
+
+async def test_text_search_finding_that_is_gone_is_not_kept(paths, storage, masker):
+    # 31/12: falsos positivos da busca por texto (cafe, plotly) ficam em arquivos que o Semgrep nunca lê; mantidos
+    # como "da varredura anterior", continuariam no relatório mesmo depois de corrigidos.
+    marked, old = _eval(), _eval()
+    marked.extra["texto"] = True
+    old.snippet, old.explanation = "Function(y)", old.explanation + _TEXT_NOTE[0]  # 0.42.0: só a nota, sem a marca
+    engine = _engine(paths, storage, masker, Options(), [Scanner([marked, old, _incomplete()])])
+    await engine.run()
+    engine.scanners = [Scanner([_incomplete()])]
+    second = await engine.run()
+    assert not any(f.rule_id == "auditor.js.eval-dinamico" for f in second.findings)

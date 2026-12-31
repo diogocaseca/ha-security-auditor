@@ -23,12 +23,14 @@ MAX_HITS = 50  # por regra e arquivo
 
 _DECODE = r"(?:(?:window|self|globalThis)\.)?(?:atob|unescape|decodeURIComponent|String\.fromCharCode|Buffer\.from)\("
 _RUN = r"(?<![\w$.])(?:(?:window|self|globalThis)\.)?(?:eval|(?:new\s+)?Function|setTimeout|setInterval|document\.write)\(\s*"
-_LITERAL = r"""(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*\)"""
+# Texto fixo como único argumento; entre crases, só se não tiver ${...}.
+_LITERAL = r"""(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\$]|\\.|\$(?!\{))*`)\s*\)"""
 _EVAL = re.compile(
-    # eval(x), window.eval(x) e (0,eval)(x); fica de fora o texto fixo e a definição de um método "eval(a){".
+    # eval(x), window.eval(x) e (0,eval)(x); ficam de fora o texto fixo, a definição de um método "eval(a){" e
+    # "Function(?:" dentro de uma expressão regular (listas de palavras para colorir código).
     r"(?:(?<![\w$.])(?:(?:window|self|globalThis)\.)?eval|\(\s*0\s*,\s*eval\s*\))\("
-    r"(?!\s*\)|\s*" + _LITERAL + r"|[\w$,\s]{0,80}\)\s*\{)"
-    r"|(?<![\w$.])(?:new\s+)?Function\((?!\s*\)|\s*" + _LITERAL + r"|[\w$,\s]{0,80}\)\s*\{)")
+    r"(?!\?|\s*\)|\s*" + _LITERAL + r"|[\w$,\s]{0,80}\)\s*\{)"
+    r"|(?<![\w$.])(?:new\s+)?Function\((?!\?|\s*\)|\s*" + _LITERAL + r"|[\w$,\s]{0,80}\)\s*\{)")
 _TOKEN = re.compile(r"""\blocalStorage(?:\.getItem\(\s*["'`]|\[\s*["'`]|\.)hassTokens\b"""
                     r"|\.auth\??\.data\??\.(?:access|refresh)_token\b|\.auth\??\.accessToken\b")
 _DECODE_AND_RUN = re.compile(_RUN + _DECODE)
